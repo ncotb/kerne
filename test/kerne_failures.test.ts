@@ -10,9 +10,11 @@ import { test } from 'node:test';
 import { healTestScene, stepOf } from '../packages/cad-heal/test/scene.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { decode } from '../packages/cad-brep/src/index.ts';
-import { PoolError, TessellationError, type TessellationResult } from '../packages/cad-scene/src/index.ts';
+import { MESH_PROFILES, partRequest, PoolError, TessellationError, TARGETS, type TessellationResult }
+  from '../packages/cad-scene/src/index.ts';
 import { failuresText, type FailureRow } from '../corpus_checks/failure_rows.ts';
-import { byFilePart, isGoal, judgePart, partNow, plantSeen, PLANTS } from '../corpus_checks/kerne_failures.ts';
+import { byFilePart, isGoal, judgePart, partNow, plantSeen, PLANTS, requestOf }
+  from '../corpus_checks/kerne_failures.ts';
 
 const SCRIPT = new URL('../corpus_checks/kerne_failures.ts', import.meta.url).pathname;
 const THIRD_PARTY = new URL('../test_corpus/third_party/', import.meta.url).pathname;
@@ -21,7 +23,7 @@ const MODULES = ['tess-kerne/dist/tess_kerne.wasm']
 
 const row = (face: number, o: Partial<FailureRow> = {}): FailureRow => ({ file: 'a.stp', part: 7, face,
   surface: 'plane', source: 'face', status: 'invalidModel', kind: 'boundaryCrossing', occt: true, smlib: false,
-  cls: 'failure', ...o });
+  cls: 'failure', profile: 'medium', ...o });
 
 test('kerne_failures: a listed face meshed, failing with its cause or another, or gone; faces not listed failing '
   + 'are regressions', () => {
@@ -106,9 +108,9 @@ test('kerne_failures: cad-heal\'s scene\'s faces as imported and healed; every p
     const file = path.relative(THIRD_PARTY, step);
     const strayFace = ids(stray)[0]!, kept = ids(box)[5]!;
     const rows: FailureRow[] = [{ file, part: stray.sources[0]!.id, face: strayFace, surface: 'plane',
-      source: 'none', status: '', kind: '', occt: true, smlib: false, cls: 'failure' },
+      source: 'none', status: '', kind: '', occt: true, smlib: false, cls: 'failure', profile: 'medium' },
     ...ids(box).slice(0, 5).map((face): FailureRow => ({ file, part: box.sources[0]!.id, face, surface: 'plane',
-      source: 'part', status: 'crash', kind: '', occt: true, smlib: true, cls: 'failure' }))];
+      source: 'part', status: 'crash', kind: '', occt: true, smlib: true, cls: 'failure', profile: 'medium' }))];
     const list = path.join(dir, 'rows.tsv');
     fs.writeFileSync(list, failuresText(rows));
     const run = (env: Record<string, string>) => {
@@ -148,4 +150,16 @@ test('kerne_failures: cad-heal\'s scene\'s faces as imported and healed; every p
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('kerne_failures: a listed part meshed at its rows\' profile, as the coverage meshed it: coarse rows by coarse\'s '
+  + 'request, not medium\'s (a face that fails only at coarse must stay open here)', async () => {
+  const { scene } = await importStep(stepOf(healTestScene()), { heal: { heal: false } });
+  const box = scene.parts.find((p) => p.name === 'box' && p.brep)!;
+  for (const profile of ['coarse', 'medium', 'fine'] as const) {
+    const r = requestOf(box, profile);
+    assert.deepEqual(r, partRequest({ origin: box.origin, brep: box.brep! }, { target: TARGETS.rendering, profile }));
+    assert.equal(r.angularDeflection, MESH_PROFILES[profile].angularDeflection, profile);
+  }
+  assert.notEqual(requestOf(box, 'coarse').linearDeflection, requestOf(box, 'medium').linearDeflection);
 });

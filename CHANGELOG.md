@@ -4,6 +4,8 @@
 
 - **`partRequest`** (cad-scene): a B-rep part's tessellation request as `tessellateScene` makes it under a target and options (`PartRequestOptions`): the profile's deflections, the linear one floored for the part's size, the target's smallest angle and meshing limits, the analysis, edges, measures and records. `tessellateScene` makes its requests with it, and `coverage_corpus` does too, so the check meshes parts as users get them.
 
+- **Healing's `loopsReversed`** (cad-heal, on by default; `HEAL_VERSION` 58): a face's loop that alone uses its edges the same way as its neighbours do, beside a loop of the face that agrees with its neighbours, is reversed, the face's sense kept (`heal.loopsReversed`, the analysis's `face.turned` bit 16), before orientShells' loops step, which turned the neighbours and then flipped the face. ec_exhaust-A's two flanges now heal to their true area (15,322 mm^2, not the outline plus the hole) and their shell faces out.
+
 ## 0.6.0 (2026-12-31)
 
 Tagged `V0.6.0` and published to npm (`@ncotb`, 0.6.0). Breaking changes for a caller written against 0.5.0 are marked **B**.

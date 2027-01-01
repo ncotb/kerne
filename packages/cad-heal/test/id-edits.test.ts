@@ -12,7 +12,7 @@ import { ballWithFlat, bsplineCylinder, cylinderSide, looseTorusPatch, planeArc,
   strayPole, UP, wireLine } from './models.ts';
 import { healParts } from './scene.ts';
 import { apart, bareSurfaces, boxFaces, can, corners, finned, halfCaps, joinFace, overshoot, poleEdges, rebuildBox,
-  seamTrimmed, sewPart, shellOf, spindle, strip, touching } from './fixtures.ts';
+  planted, seamTrimmed, sewPart, shellOf, spindle, strip, touching } from './fixtures.ts';
 import { box } from '../../cad-brep/test/models.ts';
 
 const module = await init();
@@ -62,7 +62,8 @@ function fixtures(): { name: string; model: BrepData }[] {
     { name: 'loose box faces, their items holding their ids', model: sewPart(boxFaces(10),
       { hold: 'loose', items: true, itemRowIds: true }) },
     { name: 'box\'s edge moved off', model: rebuildBox({ shift: [0, -0.3, -0.4], pcurves: true }).d },
-    { name: 'bare surfaces, a spindle facing in', model: bareSurfaces(spindle(true)) }];
+    { name: 'bare surfaces, a spindle facing in', model: bareSurfaces(spindle(true)) },
+    { name: 'a plate\'s top outline run with its hole', model: planted() }];
 }
 
 /** The fixes a heal says acted: those its warnings and errors name, and those its tolerances' growth names. */
@@ -79,19 +80,22 @@ function acted(diagnostics: Diagnostic[]): Set<string> {
 
 const only = (on: readonly HealFix[]) => Object.fromEntries(HEAL_FIXES.map((f) => [f, on.includes(f)]));
 
+/** The fixes a fix runs inside, on with it when it's tried alone: loopsReversed runs in orientShells' block. */
+const WITHIN: Partial<Record<HealFix, HealFix[]>> = { loopsReversed: ['orientShells'] };
+
 test('healing keeps ids: every fixture, each fix alone and all together; every fix acting on some fixture',
   async () => {
     const acting = new Set<string>(), problems: string[] = [];
     for (const { name, model } of fixtures()) {
-      for (const on of [...HEAL_FIXES.map((f) => [f]), HEAL_FIXES]) {
+      for (const on of [...HEAL_FIXES.map((f) => [f, ...WITHIN[f] ?? []]), HEAL_FIXES]) {
         const h = await healPart(model, { fixes: only(on) }, module);
         const p = idEdits(model, h.model);
         const e = validateBrep(h.model).filter((x) => ID_CODES.includes(x.code)).map((x) => ({ code: x.code,
           data: x.data }));
         if (p.length || e.length) {
-          problems.push(`${name}, ${on.length === 1 ? on[0] : 'all'}: ${JSON.stringify(p)} ${JSON.stringify(e)}`);
+          problems.push(`${name}, ${on === HEAL_FIXES ? 'all' : on[0]}: ${JSON.stringify(p)} ${JSON.stringify(e)}`);
         }
-        if (on.length === 1 && acted(h.diagnostics).has(on[0]!)) acting.add(on[0]!);
+        if (on !== HEAL_FIXES && acted(h.diagnostics).has(on[0]!)) acting.add(on[0]!);
       }
     }
     assert.deepEqual(problems, []);

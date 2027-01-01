@@ -395,9 +395,9 @@ ${PROFILE_LINES}
                            pcurveEnds, edgeTolerance, vertexTolerance, orientShells, pcurveTight, coincidentEdges,
                            trimOvershoot, vertexOnEdge, vertexSplit, looseSide, poleClose, shortEdgeCollapse,
                            sliverCollapse, segmentJoin, loopSense, flatPieceDrop, finDrop, lineOnVertices,
-                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop, surfaceFace (all on by default but
-                           cornerSplit, shortEdgeCollapse and the pcurveMissing ones, which make a p-curve for every
-                           bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
+                           curveFromFaces, edgeSew, cornerSplit, poleEdgeDrop, surfaceFace, loopsReversed (all on by
+                           default but cornerSplit, shortEdgeCollapse and the pcurveMissing ones, which make a p-curve
+                           for every bare use on planes, on cylinders, cones, spheres and tori, and on other surfaces;
                            pcurveMissing: the last two;
                            orientShells turns a solid's shell facing into its material; pcurveTight fits p-curves
                            tightly where the loose projections collapse a face; coincidentEdges merges consecutive
@@ -424,7 +424,9 @@ ${PROFILE_LINES}
                            edges lie on each other, joining the bodies and loose faces that connects, a closed
                            shell a solid; cornerSplit splits a vertex standing for two corners, where two faces'
                            edges cross at each, at the corners, the stretch between a new edge;
-                           surfaceFace makes a part's bare B-spline surfaces faces where edgeSew sews them)
+                           surfaceFace makes a part's bare B-spline surfaces faces where edgeSew sews them;
+                           loopsReversed reverses a face's loop whose every edge its neighbour uses the same way,
+                           where another loop of the face agrees with its neighbours, the face's sense kept)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:

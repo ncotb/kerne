@@ -166,6 +166,9 @@ test('heal codes: each builder\'s message from its data', () => {
   assert.equal(m('heal.segmentJoin', { face: 1, loops: 1, turned: 0, moved: 2, gap: 0, tolerance: 0.01 }),
     'segmentJoin: face #1\'s boundary segments joined in the order and senses they meet in (1 loop, 0 uses turned, 2 '
     + 'moved; the widest join 0.0 mm, within 0.010)');
+  assert.equal(m('heal.loopsReversed', { faces: [{ id: 21, row: 0 }], loops: [{ id: 30, row: 1 }] }),
+    'loopsReversed: 1 loop of 1 face reversed (every edge of it used the same way as a neighbour uses it, another '
+    + 'loop of its face agreeing with its neighbours; the senses kept): #21');
   assert.equal(m('heal.sensesFlipped', { faces: [{ id: 21, row: 0 }], inClosed: 1, inSheets: 0 }), 'orientShells: 1 '
     + 'face\'s sense flipped to their loops\' (the loops ran against it, the neighbours agreeing with the loops; 1 '
     + 'in closed shells, 0 in sheets): #21');

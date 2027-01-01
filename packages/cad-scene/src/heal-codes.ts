@@ -115,6 +115,11 @@ export type EdgeTwiceWhy = 'noTurning' | 'sharedFace';
 
 /** Each healing code's data. */
 export interface HealDiagnosticData {
+  /**
+   * loopsReversed: `loops` reversed, one loop of each of `faces` that alone used its edges as its neighbours do, the
+   * faces' senses kept.
+   */
+  'heal.loopsReversed': { faces: Row[]; loops: Row[] };
   /** orientShells: `faces` faces of `shells` turned to agree with their shells' other faces. */
   'heal.facesTurned': { faces: number; shells: Row[] };
   /** orientShells: a shell using an edge twice the same way, left as built. */
@@ -363,6 +368,9 @@ const SHELL_BY = { both: 'its exact volume and point classification', volume: 'i
 
 /** Each healing code's message from its data. */
 export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => string } = {
+  'heal.loopsReversed': ({ faces, loops }) => `loopsReversed: ${counted(loops.length, 'loop', 'loops')} of `
+    + `${counted(faces.length, 'face', 'faces')} reversed (every edge of it used the same way as a neighbour uses it, `
+    + `another loop of its face agreeing with its neighbours; the senses kept): ${tenOf(faces)}`,
   'heal.facesTurned': ({ faces, shells }) => `orientShells: ${counted(faces, 'face', 'faces')} of `
     + `${counted(shells.length, 'shell', 'shells')} turned to agree with their shells' other faces (an edge used twice `
     + `the same way): ${tenOf(shells)}`,
@@ -617,6 +625,7 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
 
 /** The fix each healing code is said by, where it's always the same one. */
 const HEAL_FIX: Partial<Record<HealCode, string>> = {
+  'heal.loopsReversed': 'loopsReversed',
   'heal.facesTurned': 'orientShells', 'heal.edgeTwiceLeft': 'orientShells', 'heal.sensesFlipped': 'orientShells',
   'heal.sensesLeft': 'orientShells', 'heal.shellsTurned': 'orientShells', 'heal.shellDisagrees': 'orientShells',
   'heal.shellOrientedBy': 'orientShells', 'heal.shellShares': 'orientShells', 'heal.tightCaught': 'pcurveTight',

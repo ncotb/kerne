@@ -66,13 +66,16 @@ import type { HealProgress } from './progress.ts';
  * of each of its faces collapsed as shortEdgeCollapse collapses one (fix/collapse.ts). `surfaceFace` runs after
  * looseSide, just before edgeSew: a part's bare B-spline surfaces (surface items) made faces over their natural bounds
  * where edgeSew sews them to each other, two or more of them, the others left surface items (fix/surface.ts).
+ * `loopsReversed` runs in orientShells (off with it), before its loops step turns faces whole: a face's edge loop
+ * whose every edge the shell uses twice the same way, beside a loop of the face with no such edge, reversed, the face's
+ * sense kept, where no such edge's other use is in a loop of that kind too (fix/shells.ts' loopReversals).
  * (The order is also the healing row's bit order: a fix added goes last.)
  */
 export const HEAL_FIXES = ['strayPole', 'pcurveMissingOnPlane', 'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm',
   'pcurveReparam', 'pcurveReplace', 'pcurveEnds', 'edgeTolerance', 'vertexTolerance', 'orientShells', 'pcurveTight',
   'coincidentEdges', 'trimOvershoot', 'vertexOnEdge', 'vertexSplit', 'looseSide', 'poleClose',
   'shortEdgeCollapse', 'sliverCollapse', 'segmentJoin', 'loopSense', 'flatPieceDrop', 'finDrop', 'lineOnVertices',
-  'curveFromFaces', 'edgeSew', 'cornerSplit', 'poleEdgeDrop', 'surfaceFace'] as const;
+  'curveFromFaces', 'edgeSew', 'cornerSplit', 'poleEdgeDrop', 'surfaceFace', 'loopsReversed'] as const;
 /** A fix's name: one of HEAL_FIXES. */
 export type HealFix = (typeof HEAL_FIXES)[number];
 
@@ -145,7 +148,7 @@ export const PCURVE_FIT_TOLERANCE = 0.0025;
  * The version of what healing makes: bumped when the same model and options heal to other bytes, so a model healed by
  * another version is healed again rather than given back as healed (the analysis's healing row).
  */
-export const HEAL_VERSION = 57;
+export const HEAL_VERSION = 58;
 
 /** The fixes as the analysis's healing row holds them: a bit per fix, in HEAL_FIXES order. */
 export function fixesMask(fixes: Iterable<HealFix>): number {

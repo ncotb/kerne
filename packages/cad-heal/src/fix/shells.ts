@@ -340,6 +340,102 @@ export function loopTurns(model: BrepData):
   return { turn, left };
 }
 
+/** loopReversals' result: the loops to reverse, their faces (rows), and the coedges it visited (its work). */
+export interface LoopReversals {
+  /** Edge loop rows, ascending. */
+  loops: number[];
+  /** Their faces' rows, ascending, each once. */
+  faces: number[];
+  /** Coedges visited, for a test of its growth. */
+  visited: number;
+}
+
+/**
+ * The loops step's first part (loopsReversed): per shell, the edge loops that alone run the wrong way. An edge
+ * conflicts where the shell uses it exactly twice, by two faces, the same way both times; a loop is full where every
+ * one of its coedges conflicts, clean where none does. A full loop is reversed (its face's sense kept) where its face
+ * has another loop that's clean (the face's own evidence which way it runs: ec_exhaust-A #3141's outline against its
+ * hole, which agrees with the bore) and no conflicting edge's other use is in a loop that's full too (then which of
+ * the two is wrong isn't told: the k1 model's hole beside its single-loop face). Faces of one loop, loose faces and a
+ * face two shells use are never touched: whole faces are loopTurns'. One pass over the shell's coedges, each edge's
+ * uses counted by its row.
+ */
+export function loopReversals(model: BrepData): LoopReversals {
+  const nc = rowCount(model, 'coedge'), ne = rowCount(model, 'edge');
+  const loopOf = new Int32Array(nc).fill(-1), faceOf = new Int32Array(nc).fill(-1);
+  // (Per edge row, its uses in the shell being read: how many, the first two's coedges, and the shell they were counted
+  // for, so the arrays serve every shell without being cleared.)
+  const n = new Int32Array(ne), first = new Int32Array(ne), second = new Int32Array(ne);
+  const seen = new Int32Array(ne).fill(-1);
+  const fullAt = new Int32Array(rowCount(model, 'loop')).fill(-1), fullIs = new Uint8Array(rowCount(model, 'loop'));
+  const users = new Int32Array(rowCount(model, 'face'));
+  for (let s = 0; s < rowCount(model, 'shell'); s++) for (const f of new Set(facesOf(model, s))) users[f]!++;
+  const loops: number[] = [], faces = new Set<number>();
+  let visited = 0;
+  for (let s = 0; s < rowCount(model, 'shell'); s++) {
+    const fs = [...new Set(facesOf(model, s))];
+    for (const f of fs) {
+      for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) {
+        if (model.loop.kind[l] !== LOOP_KIND.edge) continue;
+        for (let c = model.loop.first[l]!; c < model.loop.first[l]! + model.loop.count[l]!; c++) {
+          visited++;
+          const e = model.coedge.edge[c]!;
+          loopOf[c] = l, faceOf[c] = f;
+          if (seen[e] !== s) seen[e] = s, n[e] = 0;
+          if (n[e] === 0) first[e] = c;
+          else if (n[e] === 1) second[e] = c;
+          n[e]!++;
+        }
+      }
+    }
+    // The other use of coedge c's edge where it conflicts, else -1.
+    const other = (c: number) => {
+      const e = model.coedge.edge[c]!, a = first[e]!, b = second[e]!;
+      if (n[e] !== 2 || faceOf[a] === faceOf[b]) return -1;
+      if (model.coedge.orientation[a] !== model.coedge.orientation[b]) return -1;
+      return c === a ? b : a;
+    };
+    // (Each loop's answer kept for this shell: the guard asks of a neighbour's loop once per conflicting coedge.)
+    const full = (l: number) => {
+      if (fullAt[l] === s) return fullIs[l] === 1;
+      const a = model.loop.first[l]!, m = model.loop.count[l]!;
+      let all = m > 0;
+      for (let c = a; c < a + m && all; c++) { visited++; if (other(c) < 0) all = false; }
+      fullAt[l] = s, fullIs[l] = all ? 1 : 0;
+      return all;
+    };
+    for (const f of fs) {
+      if (users[f]! > 1) continue;
+      const own: number[] = [];
+      for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) {
+        if (model.loop.kind[l] === LOOP_KIND.edge) own.push(l);
+      }
+      if (own.length < 2) continue;
+      const fulls = own.filter(full);
+      if (!fulls.length) continue;
+      const clean = own.some((l) => {
+        for (let c = model.loop.first[l]!; c < model.loop.first[l]! + model.loop.count[l]!; c++) {
+          visited++;
+          if (other(c) >= 0) return false;
+        }
+        return true;
+      });
+      if (!clean) continue;
+      let told = true;
+      for (const l of fulls) {
+        for (let c = model.loop.first[l]!; c < model.loop.first[l]! + model.loop.count[l]! && told; c++) {
+          visited++;
+          if (full(loopOf[other(c)]!)) told = false;
+        }
+      }
+      if (!told) continue;
+      for (const l of fulls) loops.push(l);
+      faces.add(f);
+    }
+  }
+  return { loops: loops.sort((a, b) => a - b), faces: [...faces].sort((a, b) => a - b), visited };
+}
+
 /** The model with the faces' senses flipped (loops as they are). */
 export function flipSenses(model: BrepData, faces: Iterable<number>): BrepData {
   const set = new Set(faces);
@@ -451,23 +547,40 @@ export function shellKind(model: BrepData, s: number): number {
  */
 export function turnFaces(model: BrepData, faces: ReadonlySet<number>, sense = true):
   { model: BrepData; perm: Int32Array } {
+  const loops: number[] = [];
+  for (const f of faces) {
+    for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) loops.push(l);
+  }
+  return turnLoops(model, loops, faces, sense ? faces : new Set());
+}
+
+/**
+ * The model with edge loops `loops` (rows) reversed as turnFaces reverses a face's, their faces' senses kept, the
+ * shells' and bodies' kinds by topology again, and `perm` as turnFaces gives it. `faces` the loops' faces (rows).
+ */
+export function reverseLoops(model: BrepData, loops: readonly number[], faces: ReadonlySet<number>):
+  { model: BrepData; perm: Int32Array } {
+  return turnLoops(model, loops, faces, new Set());
+}
+
+/** turnFaces and reverseLoops: `loops` reversed (vertex loops left), the senses of `senses` flipped. */
+function turnLoops(model: BrepData, loops: readonly number[], faces: ReadonlySet<number>,
+  senses: ReadonlySet<number>): { model: BrepData; perm: Int32Array } {
   const nc = rowCount(model, 'coedge'), perm = Int32Array.from({ length: nc }, (_, i) => i);
   const flipped = new Uint8Array(nc);
-  for (const f of faces) {
-    for (let l = model.face.firstLoop[f]!; l < model.face.firstLoop[f]! + model.face.loopCount[f]!; l++) {
-      if (model.loop.kind[l] !== LOOP_KIND.edge) continue;
-      const a = model.loop.first[l]!, n = model.loop.count[l]!;
-      for (let i = 0; i < n; i++) perm[a + i] = a + n - 1 - i, flipped[a + i] = 1;
-    }
+  for (const l of loops) {
+    if (model.loop.kind[l] !== LOOP_KIND.edge) continue;
+    const a = model.loop.first[l]!, n = model.loop.count[l]!;
+    for (let i = 0; i < n; i++) perm[a + i] = a + n - 1 - i, flipped[a + i] = 1;
   }
   const turn = (o: number) => o === ORIENTATION.forward ? ORIENTATION.reversed
     : o === ORIENTATION.reversed ? ORIENTATION.forward : o;
   type Col = ArrayLike<number> & { slice(): ArrayLike<number> };
   const out = writeBrep((c) => {
     const col = (model as unknown as Record<string, Record<string, Col>>)[c.table]![c.column]!;
-    if (sense && c.table === 'face' && c.column === 'sameSense') {
+    if (senses.size && c.table === 'face' && c.column === 'sameSense') {
       const x = Uint8Array.from(col as ArrayLike<number>);
-      for (const f of faces) x[f] = x[f] ? 0 : 1;
+      for (const f of senses) x[f] = x[f] ? 0 : 1;
       return x;
     }
     if (c.table !== 'coedge') return col;

@@ -1,6 +1,6 @@
 // Test models other tests share, each built as the test file named above it uses it: what id-edits.test.ts heals with
 // every fix (each fix acting on one of them, or on models.ts' or scene.ts'), and those files' own fixtures.
-import { BrepBuilder, type BrepData, rowCount, writeBrep } from '@ncotb/cad-brep';
+import { BrepBuilder, type BrepData, openBrep, rowCount, writeBrep } from '@ncotb/cad-brep';
 import { box } from '../../cad-brep/test/models.ts';
 import { cylinderSide, line2 } from './models.ts';
 
@@ -1133,4 +1133,114 @@ export function spindle(inward: boolean, jitter = 0): P3[][][] {
   const ring: P3[] = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
   if (inward) ring.reverse();
   return ring.map((r, k) => [[N, [jitter, 0, 2]], [r, ring[(k + 1) % 4]!], [T, T]]);
+}
+
+// loops-reversed.test.ts's.
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
+const unit = (a: V3): V3 => [a[0] / len(a), a[1] / len(a), a[2] / len(a)];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/**
+ * Builds planar faces from loops of point indices, each loop in the order it's to run (outer counter-clockwise about
+ * the face's outward normal, holes clockwise), an edge per pair of points made once, a face's plane from its first
+ * loop's first three points. Ids: vertices from `idBase` + 1, edges from + 100, faces from + 200, loops from + 300.
+ * `pcurve` gives a use its p-curve's curve row, by face, loop and use index.
+ */
+export function planarFaces(b: BrepBuilder, points: V3[], faces: number[][][], idBase = 0,
+  pcurve?: (face: number, loop: number, use: number) => number | undefined): number[] {
+  const vs = points.map((point, k) => b.addVertex({ point, id: idBase + 1 + k }));
+  const edges = new Map<string, { edge: number; start: number }>();
+  let loopId = idBase + 300;
+  return faces.map((loops, j) => {
+    const q = loops[0]!, p0 = points[q[0]!]!, x = unit(sub(points[q[1]!]!, p0));
+    const n = unit(cross(x, sub(points[q[2]!]!, points[q[1]!]!)));
+    const surface = b.addSurface({ kind: 'plane', position: { origin: p0, axis: n.map((c) => c + 0),
+      xDir: x.map((c) => c + 0) } });
+    return b.addFace({ surface, sameSense: true, id: idBase + 200 + j, loops: loops.map((l, k) => ({
+      kind: 'edge' as const, bound: 'unknown' as const, sense: true, id: ++loopId,
+      coedges: l.map((a, i) => {
+        const c = l[(i + 1) % l.length]!, key = `${Math.min(a, c)},${Math.max(a, c)}`;
+        let e = edges.get(key);
+        if (!e) {
+          const d = sub(points[c]!, points[a]!);
+          const curve = b.addCurve({ kind: 'line', point: points[a]!, direction: unit(d), magnitude: len(d) });
+          e = { edge: b.addEdge({ curve, start: vs[a]!, end: vs[c]!, sameSense: true, range: [0, 1],
+            id: idBase + 100 + edges.size }), start: a };
+          edges.set(key, e);
+        }
+        const pc = pcurve?.(j, k, i);
+        return { edge: e.edge, orientation: e.start === a ? 'forward' as const : 'reversed' as const,
+          ...(pc === undefined ? {} : { pcurve: pc }) };
+      }) })) });
+  });
+}
+
+/**
+ * A 4 x 4 x 1 mm plate with a 2 x 2 mm square hole through it, a solid of one closed shell, at x offset `dx`; ids
+ * from `idBase`. Face 0 the top (its outline, then its hole), 1 the bottom, 2-5 the outer sides, 6-9 the hole's walls.
+ * `more`: `points` after the plate's 16 (outer bottom 0-3, outer top 4-7, inner bottom 8-11, inner top 12-15, each
+ * counter-clockwise about +z from -x -y), `faces` after its 10, open `shells` of faces by index after its own, and
+ * `pcurve` the top's first use (from outer top 0 to 1) given a p-curve from the file.
+ */
+export function plate(b: BrepBuilder, dx = 0, idBase = 0,
+  more: { points?: V3[]; faces?: number[][][]; shells?: number[][]; pcurve?: boolean } = {}): number {
+  const sq = (h: number, z: number): V3[] => [[-h, -h, z], [h, -h, z], [h, h, z], [-h, h, z]]
+    .map((p) => [p[0]! + dx, p[1]!, p[2]!] as V3);
+  // (Outer bottom 0-3, outer top 4-7, inner bottom 8-11, inner top 12-15.)
+  const pts = [...sq(2, 0), ...sq(2, 1), ...sq(1, 0), ...sq(1, 1), ...(more.points ?? [])];
+  const ob = (i: number) => i % 4, ot = (i: number) => 4 + (i % 4), ib = (i: number) => 8 + (i % 4);
+  const it = (i: number) => 12 + (i % 4), r4 = [0, 1, 2, 3];
+  const faces = [
+    [[ot(0), ot(1), ot(2), ot(3)], [it(0), it(3), it(2), it(1)]],
+    [[ob(0), ob(3), ob(2), ob(1)], [ib(0), ib(1), ib(2), ib(3)]],
+    ...r4.map((i) => [[ob(i), ob(i + 1), ot(i + 1), ot(i)]]),
+    ...r4.map((i) => [[ib(i + 1), ib(i), it(i), it(i + 1)]]),
+  ];
+  // (The top's plane: origin outer top 0, x along +x, normal +z; its first use runs 4 mm along +x from there.)
+  const line = more.pcurve ? b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0], magnitude: 4 }) : undefined;
+  const fs = planarFaces(b, pts, [...faces, ...(more.faces ?? [])], idBase,
+    (f, l, i) => (f === 0 && l === 0 && i === 0 ? line : undefined));
+  const shell = b.addShell({ kind: 'closed', faces: fs.slice(0, 10).map((face) => ({ face, sense: true })),
+    id: idBase + 400 });
+  const body = b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }], id: idBase + 401 });
+  b.addItem({ kind: 'body', ref: body, id: idBase + 402 });
+  for (const [k, m] of (more.shells ?? []).entries()) {
+    const open = b.addShell({ kind: 'open', faces: m.map((i) => ({ face: fs[i]!, sense: true })),
+      id: idBase + 410 + k });
+    b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: open, sense: true }],
+      id: idBase + 420 + k }), id: idBase + 430 + k });
+  }
+  return shell;
+}
+
+/** `n` plates side by side, as built. */
+export function plates(n = 1): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  for (let k = 0; k < n; k++) plate(b, 10 * k, 1000 * k);
+  return b.finish();
+}
+
+/** Loop row `l` of `d` reversed in place (its uses' order and orientations), its face's sense kept. */
+export function reverseLoop(d: BrepData, l: number): void {
+  const a = d.loop.first[l]!, n = d.loop.count[l]!;
+  for (const col of [d.coedge.edge, d.coedge.orientation, d.coedge.pcurve, d.coedge.id]) {
+    col.set(Array.from(col.subarray(a, a + n)).reverse(), a);
+  }
+  for (let c = a; c < a + n; c++) d.coedge.orientation[c] = 1 - d.coedge.orientation[c]!;
+}
+
+/**
+ * plates(n) with each plate's top outline (its face 0's first loop) run the other way, and with `bottom` its bottom's
+ * (face 1's) too; its shells open as imported.
+ */
+export function planted(n = 1, bottom = false): BrepData {
+  const d = openBrep(new Uint8Array(plates(n).buffer.slice(0)));
+  for (let k = 0; k < n; k++) {
+    const f = Array.from(d.face.id).indexOf(1000 * k + 200);
+    reverseLoop(d, d.face.firstLoop[f]!);
+    if (bottom) reverseLoop(d, d.face.firstLoop[Array.from(d.face.id).indexOf(1000 * k + 201)]!);
+  }
+  for (let s = 0; s < d.shell.kind.length; s++) d.shell.kind[s] = 2;
+  return d;
 }

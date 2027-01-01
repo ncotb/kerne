@@ -9,7 +9,7 @@ import type { JoinResult } from './fix/join.ts';
 import type { TrimResult } from './fix/overshoot.ts';
 import type { CornerResult } from './fix/corner.ts';
 import type { BoundsResult, SenseResult } from './fix/sense.ts';
-import { type faceSenses, type loopTurns, type ShellVerdict } from './fix/shells.ts';
+import { type faceSenses, type LoopReversals, type loopTurns, type ShellVerdict } from './fix/shells.ts';
 import type { SideResult } from './fix/side.ts';
 import type { SliverResult } from './fix/sliver.ts';
 import type { FlatResult } from './fix/flat.ts';
@@ -20,6 +20,13 @@ import type { SplitResult } from './fix/split.ts';
 import type { SurfaceResult } from './fix/surface.ts';
 import { MIN_FIT, type Tight } from './fix/tight.ts';
 import type { TouchResult } from './fix/touch.ts';
+
+/** loopsReversed's loops reversed (rows of `d`, before the reversal), by face. */
+export function loopsReversedSaid(d: BrepData, lr: LoopReversals, diagnostics: Diagnostic[]): void {
+  diagnostics.push(coded('warning', 'heal.loopsReversed', {
+    faces: lr.faces.map((f): Row => ({ id: d.face.id[f]!, row: f })),
+    loops: lr.loops.map((l): Row => ({ id: d.loop.id[l]!, row: l })) }));
+}
 
 /** orientShells' faces turned whole where a shell uses an edge twice the same way (rows of `d`, before the turn),
  * and the shells it left. */
