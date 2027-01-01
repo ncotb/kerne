@@ -4,7 +4,7 @@ import { analysisFor, BrepBuilder, PROVENANCE } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { curveOffSurface, type Grids, GROWTH } from '../src/fix/tolerance.ts';
-import { cylinderSide, line2, planeArc, rationalArc } from './models.ts';
+import { cylinderSide, line2, planeArc, rationalArc, sphereOverPole } from './models.ts';
 import { hasCode } from '@ncotb/cad-scene';
 import { dataOf } from './util.ts';
 
@@ -115,10 +115,12 @@ test('edgeTolerance: a bare coedge\'s need, the curve\'s largest distance from t
 
 test('edgeTolerance: a bare use on a closed-form surface, within its tolerance, measured by inversion alone (the '
   + 'grid bound not asked)', async () => {
-  // Counted on Geometry's prototype, as healPart makes its own: curveDerivBound is asked only by the grid bound
-  // (tolerance.ts' gridBound), once a grid is built.
-  const d = planeArc(null).finish(), P = Geometry.prototype, n = { bound: 0, invert: 0 };
+  // The sphere's meridian over its pole stays bare (its projection three pieces). Counted on Geometry's prototype,
+  // as healPart makes its own: curveDerivBound is asked only by the grid bound (tolerance.ts' gridBound), on the
+  // sphere's grid (a plane gets none).
+  const d = sphereOverPole().finish(), P = Geometry.prototype, n = { bound: 0, invert: 0 };
   const { curveDerivBound, invertSurface } = P;
+  let r: Awaited<ReturnType<typeof healPart>>;
   P.curveDerivBound = function (this: Geometry, ...a: Parameters<typeof curveDerivBound>) {
     n.bound++; return curveDerivBound.apply(this, a);
   };
@@ -126,10 +128,11 @@ test('edgeTolerance: a bare use on a closed-form surface, within its tolerance, 
     n.invert++; return invertSurface.apply(this, a);
   };
   try {
-    await healPart(d, {}, module);
+    r = await healPart(d, {}, module);
   } finally {
     Object.assign(P, { curveDerivBound, invertSurface });
   }
+  assert.equal(r.model.coedge.pcurve[0], -1, 'the meridian left bare');
   assert.ok(n.invert > 0, 'measured by inversion');
   assert.equal(n.bound, 0);
 });
