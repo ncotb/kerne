@@ -146,9 +146,49 @@ export function rekey(key: string, edits: readonly TreeEdit[]): string {
  */
 export function rekeyOverrides(overrides: ReadonlyMap<string, Override>, edits: readonly TreeEdit[]):
   OverrideChange[] {
+  return movedOverrides(overrides, (key) => rekey(key, edits));
+}
+
+/**
+ * A run's rewrites (its `ran` event's `rewrites`): details below parts whose ids changed with their import's
+ * source, each a part's stable name, the detail before and the detail after.
+ */
+export type Rewrite = [part: string, before: string, after: string];
+
+/** A `ran` event's rewrites read; undefined where there are none or they aren't triples of strings. */
+export function rewritesOf(v: Json | undefined): Rewrite[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  for (const t of v) {
+    if (!Array.isArray(t) || t.length !== 3) return undefined;
+    for (const x of t) if (typeof x !== 'string') return undefined;
+  }
+  return v as Rewrite[];
+}
+
+/**
+ * How keys read under some rewrites, all at once (a detail that one rewrite gives is not taken on by another, so a
+ * swap swaps): a key whose last name is a rewrite's part and whose detail is its `before` gets its `after`.
+ */
+export function rewriter(rewrites: readonly Rewrite[]): (key: string) => string {
+  const byPart = new Map<string, Map<string, string>>();
+  for (const [part, before, after] of rewrites) {
+    let m = byPart.get(part);
+    if (!m) byPart.set(part, m = new Map());
+    m.set(before, after);
+  }
+  return (key) => {
+    const { names, detail } = splitKey(key);
+    const after = detail && names.length ? byPart.get(names[names.length - 1]!)?.get(detail) : undefined;
+    return after === undefined || after === detail ? key : `${names.join('/')}/${after}`;
+  };
+}
+
+/** What a rewriting of keys changes among overrides (rekeyOverrides says how keys meet). */
+export function movedOverrides(overrides: ReadonlyMap<string, Override>, keyOf: (key: string) => string):
+  OverrideChange[] {
   const moved: [from: string, to: string][] = [];
   for (const key of overrides.keys()) {
-    const to = rekey(key, edits);
+    const to = keyOf(key);
     if (to !== key) moved.push([key, to]);
   }
   if (!moved.length) return [];

@@ -6,7 +6,8 @@ import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
 import { parseCommand } from './parse.ts';
 import { emptyOptree, type Optree, printOptree } from '@ncotb/kerne-optree/text';
 import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
-import { applyEdits, goneKeys, isEditFault, rekey, rekeyOverrides, sameRun } from './tree-edit.ts';
+import { applyEdits, goneKeys, isEditFault, movedOverrides, rekey, rekeyOverrides, rewriter, rewritesOf, sameRun }
+  from './tree-edit.ts';
 import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,
   Who, WorkEvent, WorkKind } from './types.ts';
 
@@ -54,10 +55,12 @@ interface RestorePoint { source: Json; overrides: OverrideChange[]; selection: s
 type Change =
   /**
    * `dropped`: the overrides that went with operations the edit deleted. `rekeyed`: the overrides whose keys the
-   * edit rewrote, as they were (`back`) and as it left them (`forward`). `runs`: the scene differs.
+   * edit rewrote, as they were (`back`) and as it left them (`forward`). `rewritten`: the same for the keys its
+   * run's rewrites changed, after those. `runs`: the scene differs.
    */
   | { kind: 'tree'; before: Optree; after: Optree; dropped: OverrideChange[];
-    rekeyed?: { back: OverrideChange[]; forward: OverrideChange[] }; runs: boolean }
+    rekeyed?: { back: OverrideChange[]; forward: OverrideChange[] };
+    rewritten?: { back: OverrideChange[]; forward: OverrideChange[] }; runs: boolean }
   | { kind: 'settings'; before: Record<string, Json>; after: Record<string, Json>; mesh: boolean }
   | { kind: 'appearance'; before: OverrideChange[]; after: OverrideChange[]; selection?: [string[], string[]] }
   | { kind: 'detection'; before: Json; after: Json }
@@ -65,6 +68,27 @@ type Change =
 
 /** A change on a stack, with the number of the event that last made or undid it (Stacks' undoAt and redoAt). */
 type Entry = Change & { at: number };
+
+/** The override changes undoing an entry makes, in order. */
+function undoneOverrides(entry: Entry): OverrideChange[] {
+  if (entry.kind === 'appearance') return entry.before;
+  if (entry.kind !== 'tree') return [];
+  return [...(entry.rewritten?.back ?? []), ...entry.dropped, ...(entry.rekeyed?.back ?? [])];
+}
+
+/** An entry's keys read another way (a run's rewrites, for what was done after the edit that ran). */
+function rekeyEntry(entry: Entry, keyOf: (key: string) => string): void {
+  const all = (changes: OverrideChange[]): OverrideChange[] => changes.map(([key, o]) => [keyOf(key), o]);
+  if (entry.kind === 'appearance') {
+    entry.before = all(entry.before);
+    entry.after = all(entry.after);
+    if (entry.selection) entry.selection = [entry.selection[0].map(keyOf), entry.selection[1].map(keyOf)];
+  } else if (entry.kind === 'tree' && entry.rekeyed) {
+    // (Not what it dropped: an edit made while a run goes on deletes only operations the run leaves out, whose
+    // parts no rewrite names.)
+    entry.rekeyed = { back: all(entry.rekeyed.back), forward: all(entry.rekeyed.forward) };
+  }
+}
 
 /** A shared session. */
 export class Session {
@@ -75,6 +99,8 @@ export class Session {
   private readonly undos: Entry[] = [];
   private readonly redos: Entry[] = [];
   private lastWork = 0;
+  /** The run an edit started, with the edit's entry: the one run whose rewrites of keys are made (and undone). */
+  private editRun: { work: number; entry: Entry } | undefined;
   private readonly digestEvery: number;
   private readonly undoDepth: number;
   private readonly undoOpen: boolean;
@@ -157,7 +183,40 @@ export class Session {
   /** What the work of that number says: its event, or none where that work isn't the one under way (stopped). */
   report(work: number, event: WorkEvent): SessionEvent[] {
     const events: SessionEvent[] = [];
-    if (this.shared.work?.id === work) this.emit(events, { type: 'work', work, event });
+    if (this.shared.work?.id !== work) return events;
+    if (event.type === 'ran' && event.rewrites !== undefined) {
+      // A run's rewrites of keys count only where an edit started the run, and are kept with the edit for its undo:
+      // an undo or a redo sets the keys itself, so what its run says of them is left out.
+      const triples = this.editRun?.work === work ? rewritesOf(event.rewrites) : undefined;
+      if (triples) {
+        // (`at` -1: the edit's entry has gone off the stack's end, and every entry left was made since.)
+        const keyOf = rewriter(triples), entry = this.editRun!.entry, at = this.undos.indexOf(entry);
+        if (entry.kind === 'tree') {
+          // What the edit's undo puts back is the overrides as the edit left them: those of now with what was done
+          // since (while the run went) taken back, which is how they stand when the edit's turn to be undone comes.
+          const then = new Map(this.shared.overrides);
+          for (let i = this.undos.length - 1; i > at; i--) {
+            for (const [key, o] of undoneOverrides(this.undos[i]!)) {
+              if (o === null) then.delete(key);
+              else then.set(key, o);
+            }
+          }
+          const moved = movedOverrides(then, keyOf);
+          if (moved.length) {
+            entry.rewritten = { forward: moved,
+              back: moved.map(([key]): OverrideChange => [key, then.get(key) ?? null]) };
+          }
+          // What was done since named keys as they were (what of it was undone since too, every entry to redo):
+          // undone or redone, it names them as they are.
+          for (let i = at + 1; i < this.undos.length; i++) rekeyEntry(this.undos[i]!, keyOf);
+          for (const e of this.redos) rekeyEntry(e, keyOf);
+        }
+      } else {
+        const { rewrites: _, ...rest } = event;
+        event = rest;
+      }
+    }
+    this.emit(events, { type: 'work', work, event });
     return events;
   }
 
@@ -278,7 +337,10 @@ export class Session {
           forward: moved.map(([key, o]): OverrideChange => [key, gone.has(key) ? null : o]) } : undefined;
         this.push({ kind: 'tree', before: s.optree, after, dropped, ...(rekeyed ? { rekeyed } : {}), runs });
         this.emit(out.events, { type: 'edited', edits: cmd.edits }, more);
-        if (runs) this.begin('run', by, out);
+        if (runs) {
+          this.begin('run', by, out);
+          this.editRun = { work: this.lastWork, entry: this.undos[this.undos.length - 1]! };
+        }
         return undefined;
       }
       case 'save': {
@@ -405,8 +467,10 @@ export class Session {
     entry.at = this.seq + 1;
     switch (entry.kind) {
       case 'tree': {
-        // (Undone: what was dropped put back, then the keys as they were. Redone: the keys rewritten again.)
-        const overrides = back ? [...entry.dropped, ...(entry.rekeyed?.back ?? [])] : entry.rekeyed?.forward ?? [];
+        // (Undone, in the changes' order reversed: the run's rewrites, what was dropped, the edit's rewriting of
+        // keys. Redone: the keys rewritten again by the edit, then by its run.)
+        const overrides = back ? undoneOverrides(entry)
+          : [...(entry.rekeyed?.forward ?? []), ...(entry.rewritten?.forward ?? [])];
         this.emit(out.events, { type: 'tree', text: printOptree(back ? entry.before : entry.after),
           ...(overrides.length ? { overrides } : {}) }, more);
         if (entry.runs) this.begin('run', by, out);

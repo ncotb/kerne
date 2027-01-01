@@ -4,7 +4,8 @@
 
 import { emptyOptree, type Optree, parseOptree, printOptree } from '@ncotb/kerne-optree/text';
 import { overridesOf } from './records.ts';
-import { applyEdits, goneKeys, isEditFault, rekey, rekeyOverrides } from './tree-edit.ts';
+import { applyEdits, goneKeys, isEditFault, movedOverrides, rekey, rekeyOverrides, rewriter, rewritesOf }
+  from './tree-edit.ts';
 import type { Json, Override, OverrideChange, SessionEvent, EventBody, Stacks, WorkEvent, WorkKind } from './types.ts';
 
 /**
@@ -123,7 +124,16 @@ function fold(s: Shared, ev: WorkEvent): void {
     setOverrides(s, read.overrides);
     s.unsaved = false;
   } else if (ev.type === 'ran') {
-    s.ran = ev;
+    // (Its rewrites are made here, once: what is kept for a joining client, whose overrides have them, lacks them.)
+    const { rewrites, ...rest } = ev;
+    s.ran = rest;
+    const triples = rewritesOf(rewrites);
+    if (triples) {
+      const keyOf = rewriter(triples);
+      setOverrides(s, movedOverrides(s.overrides, keyOf));
+      // (Nothing to say of `unsaved`: rewrites come with the run of an edit, which set it.)
+      setSelection(s, 'set', [...s.selection].map(keyOf));
+    }
   } else if (ev.type === 'saved') {
     // (A save's, once written: the file it went to, where it says one.)
     if (ev.file !== undefined) s.file = ev.file;

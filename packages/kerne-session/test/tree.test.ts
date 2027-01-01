@@ -273,6 +273,144 @@ test('detail: a part\'s detail pointed at another, in keys ending in the part; o
   assert.equal(s.overrides.size, had.size - 1);
 });
 
+test('a run\'s rewrites: keys below a part rewritten at once, kept with the edit that ran, undone and redone', () => {
+  const { edit, send, end, say, s, replica, session } = one();
+  edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab' });
+  end();
+  const o = (n: number): Override => ({ alpha: n });
+  send({ type: 'appearance', changes: [['a1.4/faces/face#12', o(12)], ['a1.4/faces/face#13', o(13)],
+    ['a1.3/a1.4/faces/face#13', o(313)], ['a1.5/faces/face#12', o(512)], ['a1.4/faces/face#20', o(20)],
+    ['a1.4', o(4)]] });
+  send({ type: 'select', mode: 'set', paths: ['a1.4/faces/face#12', 'a1.5/faces/face#12'] });
+  const had = new Map(s.overrides);
+  // The import's source replaced: its run says which details are which now. 12 becomes 13 and 13 becomes 20 at
+  // once (13's override does not follow 12's to 20); 20's own stays and takes nothing (it has the slot).
+  edit({ op: 'change', text: 'import a1 "b.step" size=4 sha256=cd' });
+  const rewrites = [['a1.4', 'faces/face#12', 'faces/face#13'], ['a1.4', 'faces/face#13', 'faces/face#20']];
+  const work = s.work!.id;
+  const said = session.report(work, { type: 'ran', outcomes: 'h1', rewrites });
+  assert.deepEqual((said[0] as { event: { rewrites?: unknown } }).event.rewrites, rewrites);
+  for (const e of said) assert.equal(replica.apply(e), 'ok');
+  const want = new Map<string, Override>([['a1.4/faces/face#13', o(12)], ['a1.4/faces/face#20', o(20)],
+    ['a1.3/a1.4/faces/face#20', o(313)], ['a1.5/faces/face#12', o(512)], ['a1.4', o(4)]]);
+  assert.deepEqual(new Map(s.overrides), want);
+  assert.deepEqual([...s.selection].sort(), ['a1.4/faces/face#13', 'a1.5/faces/face#12']);
+  assert.deepEqual(new Map(replica.shared.overrides), want);
+  assert.equal(s.unsaved, true);
+  // What is kept of `ran` for one joining has no rewrites: its overrides have them already.
+  assert.deepEqual(s.ran, { type: 'ran', outcomes: 'h1' });
+  assert.equal(digest(replica.shared), digest(s));
+  const joined = session.join({ client: 'b', user: 'bo' });
+  assert.ok(!isRefusal(joined));
+  for (const e of joined.events) assert.equal(replica.apply(e), 'ok');
+  const late = new Replica();
+  late.join(joined.joiner);
+  assert.deepEqual(new Map(late.shared.overrides), want);
+  assert.equal(digest(late.shared), digest(s));
+  end();
+  // Undone: the overrides as before the edit. The run an undo starts may say rewrites: they are left out.
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), had);
+  const again = session.report(s.work!.id, { type: 'ran', outcomes: 'h2',
+    rewrites: [['a1.4', 'faces/face#12', 'faces/face#99']] });
+  assert.equal('rewrites' in (again[0] as { event: object }).event, false);
+  for (const e of again) assert.equal(replica.apply(e), 'ok');
+  assert.deepEqual(new Map(s.overrides), had);
+  end();
+  // Redone: as the edit and its run left them, whatever its run says now.
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), want);
+  assert.deepEqual(new Map(replica.shared.overrides), want);
+  say({ type: 'ran', outcomes: 'h3', rewrites });
+  assert.deepEqual(new Map(s.overrides), want);
+  end();
+  // Rewrites that are not triples of strings change nothing; nor does a stopped work's.
+  edit({ op: 'change', text: 'import a1 "b.step" size=5 sha256=ef' });
+  for (const bad of [[['a1.4', 'faces/face#13']], [['a1.4', 'faces/face#13', 7]], 'x', [], [null],
+    [['a1.4', 'faces/face#13', 'faces/face#1', 'more']]]) {
+    say({ type: 'ran', rewrites: bad as never });
+    assert.deepEqual(new Map(s.overrides), want);
+  }
+  const stopped = s.work!.id;
+  end();
+  assert.deepEqual(session.report(stopped, { type: 'ran', rewrites }), []);
+  // An override set while the run goes, under the key as it was: the run's rewrites move it, and undoing the
+  // override then takes it from where it is; undoing the edit after it puts the rest back.
+  const mid = new Map(s.overrides);
+  edit({ op: 'change', text: 'import a1 "b.step" size=6 sha256=12' });
+  send({ type: 'appearance', changes: [['a1.4/faces/face#7', o(7)], ['a1.4/faces/face#13', o(99)]] });
+  say({ type: 'ran', rewrites: [['a1.4', 'faces/face#13', 'faces/face#1'], ['a1.4', 'faces/face#7', 'faces/face#8']] });
+  assert.deepEqual(new Map(s.overrides), new Map<string, Override>([['a1.4/faces/face#1', o(99)],
+    ['a1.4/faces/face#8', o(7)], ['a1.4/faces/face#20', o(20)], ['a1.3/a1.4/faces/face#20', o(313)],
+    ['a1.5/faces/face#12', o(512)], ['a1.4', o(4)]]));
+  end();
+  const both = new Map(s.overrides);
+  const alone = new Map<string, Override>([['a1.4/faces/face#1', o(12)], ['a1.4/faces/face#20', o(20)],
+    ['a1.3/a1.4/faces/face#20', o(313)], ['a1.5/faces/face#12', o(512)], ['a1.4', o(4)]]);
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), alone);
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), both);
+  send({ type: 'undo' });
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), mid);
+  assert.deepEqual(new Map(replica.shared.overrides), mid);
+  // The edit redone: its run's rewrites of the overrides as the edit left them, without what was done since.
+  end();
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), alone);
+  end();
+});
+
+test('a run\'s rewrites with the edit\'s own rewriting of keys, with what was undone meanwhile, past the stack', () => {
+  const { edit, send, end, say, s } = one({ undoDepth: 2 });
+  edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab' });
+  end();
+  const o = (n: number): Override => ({ alpha: n });
+  send({ type: 'appearance', changes: [['a1.4/faces/face#12', o(12)]] });
+  const had = new Map(s.overrides);
+  // The edit points a1.4 at a1.6 and replaces the source; the run then rewrites the detail below a1.6.
+  edit({ op: 'change', text: 'import a1 "b.step" size=4 sha256=cd' }, { op: 'refer', from: 'a1.4', to: 'a1.6' });
+  assert.deepEqual([...s.overrides.keys()], ['a1.6/faces/face#12']);
+  // An override set and undone while the run goes: redone after the run, it is under the key as it is.
+  send({ type: 'appearance', changes: [['a1.6/faces/face#12', o(50)]] });
+  send({ type: 'undo' });
+  say({ type: 'ran', rewrites: [['a1.6', 'faces/face#12', 'faces/face#13']] });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#13', o(12)]]));
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#13', o(50)]]));
+  send({ type: 'undo' });
+  end();
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), had);
+  end();
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#13', o(12)]]));
+  end();
+  // Keys pointed at another name while the run goes (an edit that runs nothing): undone after the run, the key
+  // that the run rewrote goes, and the one it had comes back as it was.
+  edit({ op: 'change', text: 'import a1 "b.step" size=7 sha256=34' });
+  edit({ op: 'refer', from: 'a1.6', to: 'a1.8' });
+  say({ type: 'ran', rewrites: [['a1.8', 'faces/face#13', 'faces/face#30']] });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.8/faces/face#30', o(12)]]));
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#13', o(12)]]));
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.8/faces/face#30', o(12)]]));
+  send({ type: 'undo' });
+  end();
+  // The edit's entry gone off a stack of two: what was done since is still read by the keys as they are.
+  edit({ op: 'change', text: 'import a1 "b.step" size=5 sha256=ef' });
+  send({ type: 'appearance', changes: [['a1.6/faces/face#13', o(1)]] });
+  send({ type: 'appearance', changes: [['a1.6/faces/face#13', o(2)]] });
+  say({ type: 'ran', rewrites: [['a1.6', 'faces/face#13', 'faces/face#14']] });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#14', o(2)]]));
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#14', o(1)]]));
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), new Map([['a1.6/faces/face#14', o(12)]]));
+});
+
 test('new and load: everything replaced, the stacks emptied, the file read by the work', () => {
   const refuse = (file: unknown) => (file === 'bad' ? { code: 'host.no', data: null, message: 'no' } : undefined);
   const { edit, send, s, say, end, refused, replica } = one({ checkLoad: refuse });
