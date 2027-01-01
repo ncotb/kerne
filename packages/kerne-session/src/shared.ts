@@ -2,7 +2,7 @@
 // applies its own events through it too, so a client that has every event (or joined: Session.join) holds what the
 // server does. `digest` is how each side checks that.
 
-import { emptyOptree, type Optree, parseOptree, printOptree } from '@ncotb/kerne-optree';
+import { emptyOptree, type Optree, parseOptree, printOptree } from '@ncotb/kerne-optree/text';
 import { overridesOf } from './records.ts';
 import { applyEdits, goneKeys, isEditFault } from './tree-edit.ts';
 import type { Json, Override, OverrideChange, SessionEvent, EventBody, Stacks, WorkEvent, WorkKind } from './types.ts';

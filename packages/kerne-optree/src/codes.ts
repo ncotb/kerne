@@ -39,6 +39,8 @@ export interface ProblemData {
   'optree.badOperation': { operation: string; type: string; at: string; fault: ValueFault };
   /** No node of that id. */
   'optree.unknownNode': { id: string };
+  /** An edit's argument (`at`: which) that should be a name (`a1.57`) and isn't: `text`, as given. */
+  'optree.notName': { at: string; text: string };
   /** A place that isn't one: no such group, or an index outside its children. */
   'optree.badPlace': { parent: string | undefined; index: number };
   /** A group moved into itself. */
@@ -96,6 +98,7 @@ export const PROBLEM_MESSAGES: { [C in ProblemCode]: (data: ProblemData[C]) => s
   'optree.tooDeep': (d) => `line ${d.line}: groups nested deeper than ${d.limit}`,
   'optree.badOperation': (d) => `${d.type} ${d.operation}: ${d.at} ${VALUE_WORDS[d.fault]}`,
   'optree.unknownNode': (d) => `no node ${d.id}`,
+  'optree.notName': (d) => `${d.at}: ${JSON.stringify(d.text)} is not a name`,
   'optree.badPlace': (d) => `no place ${d.index} in ${d.parent ?? 'the tree'}`,
   'optree.intoItself': (d) => `the group ${d.id} cannot go into itself`,
   'optree.notNeighbours': (d) => `not neighbours in one group: ${d.ids.join(', ')}`,

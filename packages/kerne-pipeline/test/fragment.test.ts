@@ -58,18 +58,67 @@ test('take named definitions: each so named with what it places, placed nowhere;
       .some((d) => hasCode(d, 'import.namesUnmatched')));
   });
 
-test('carryIds: the same scene made again keeps every id, by source and by path', () => {
-  const next = placedScene();
-  // Fresh numbering, as an import gives.
-  for (const { node } of sceneNodes(next)) node.id = 1000 + (node.id ?? 0);
-  const r = carryIds(next, placedScene());
+/** A translation, as placedScene's placements are (identity with x, y, z in the last column). */
+function at(x: number, y = 0, z = 0): ReturnType<typeof identity> {
+  const m = identity();
+  m[12] = x;
+  m[13] = y;
+  m[14] = z;
+  return m;
+}
+
+/** carryIds' counts without its work. */
+const tiers = (r: ReturnType<typeof carryIds>) => ({ source: r.source, path: r.path, placement: r.placement,
+  fresh: r.fresh, lost: r.lost });
+
+/** `scene` with every node renumbered from 1000, as an import numbers a fragment afresh. */
+/** A scene's ids given afresh, 1 up in sceneNodes' order (giveSceneIds alone keeps those it has). */
+function numbered(scene: Scene): void {
+  for (const { node } of sceneNodes(scene)) delete node.id;
+  delete scene.nextId;
+  giveSceneIds(scene);
+}
+
+function renumbered(scene: Scene): Scene {
+  for (const { node } of sceneNodes(scene)) node.id = 1000 + (node.id ?? 0);
+  return scene;
+}
+
+test('carryIds: the same scene made again keeps every id; by source only from the same bytes', () => {
+  const next = renumbered(placedScene());
+  const r = carryIds(next, placedScene(), true);
   assert.deepEqual(ids(next), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-  assert.deepEqual([r.carried, r.fresh, next.nextId], [13, 0, 14]);
+  // By source: a (#10), asm (#20), top's occurrence of asm (#30); the other ten by path.
+  assert.deepEqual(tiers(r), { source: 3, path: 10, placement: 0, fresh: 0, lost: [] });
+  assert.equal(next.nextId, 14);
+  // From other bytes: the same ids, every one by path.
+  const other = renumbered(placedScene());
+  assert.deepEqual(tiers(carryIds(other, placedScene(), false)), { source: 0, path: 13, placement: 0, fresh: 0,
+    lost: [] });
+  assert.deepEqual(ids(other), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
 });
 
-test('carryIds: matched by source though renamed and moved; by path where no source; new nodes fresh', () => {
+test('carryIds: an equal source number in other bytes matches nothing; in the same bytes, it does', () => {
+  // A revision renumbered: #10 now b's, a's #99. From other bytes a and b keep theirs by path.
+  const revised = () => {
+    const s = renumbered(placedScene());
+    s.parts[0]!.sources = [{ format: 'step', id: 99 }];
+    s.parts[1]!.sources = [{ format: 'step', id: 10 }];
+    return s;
+  };
+  const next = revised();
+  const r = carryIds(next, placedScene(), false);
+  assert.deepEqual(next.parts.map((p) => p.id), [4, 5]);
+  assert.equal(r.source, 0);
+  // Said to be the same bytes, #10 is taken at its word: b takes a's 4; a, its path's id (4) taken, fresh.
+  const same = revised();
+  carryIds(same, placedScene(), true);
+  assert.deepEqual(same.parts.map((p) => p.id), [14, 4]);
+});
+
+test('carryIds: renamed and reordered, matched by source (same bytes), by name, then by place', () => {
   const next = placedScene();
-  // a renamed (its source #10 still matches), the parts' order swapped, a new part c at the end.
+  // a renamed a2 (its source #10 still matches), the parts' order swapped, a new part c at the end.
   next.parts.reverse();
   for (const c of next.components) for (const r of c.parts) r.part = 1 - r.part;
   for (const r of next.rootParts ?? []) r.part = 1 - r.part;
@@ -80,39 +129,177 @@ test('carryIds: matched by source though renamed and moved; by path where no sou
   giveSceneIds(next);
   const earlier = placedScene();
   earlier.nextId = 40;
-  const r = carryIds(next, earlier);
-  // Parts: b (by path part/b) 5, a2 (by source) 4, c fresh 40. asm's placement of a2 has no source and its path
-  // is its target's new name: fresh, 41; the rest as before.
-  assert.deepEqual(ids(next), [1, 2, 3, 5, 4, 40, 6, 41, 8, 9, 10, 11, 12, 13]);
-  assert.deepEqual([r.carried, r.fresh, next.nextId], [12, 2, 42]);
+  const r = carryIds(next, earlier, true);
+  // Parts b 5 (by name), a2 4 (by source), c fresh 40. asm's placement of a2 is named for its target, a2, a name
+  // earlier hadn't: by its place (asm 6, a2 4, at 10), a's placement 7.
+  assert.deepEqual(ids(next), [1, 2, 3, 5, 4, 40, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(tiers(r), { source: 3, path: 9, placement: 1, fresh: 1, lost: [] });
+  assert.equal(next.nextId, 41);
 });
 
-test('carryIds: a node dropped since leaves its id unused; nodes sharing a key take its ids in order', () => {
+test('carryIds: definitions alike by name stay unmatched, and what they hold; the same bytes match them all', () => {
+  // top renamed asm in both: two components named asm. top gets a source of its own (#40).
+  const twin = () => {
+    const s = placedScene();
+    s.components[1]!.name = 'asm';
+    s.components[1]!.sources = [{ format: 'step', id: 40 }];
+    return s;
+  };
+  const next = renumbered(twin());
+  const r = carryIds(next, twin(), false);
+  // red, green, l, a, b by name; the rootPart b by name under the top. The two asm and, their parents unmatched,
+  // asm's placements of a and b and top's occurrence; the roots (named asm both, under the top) whose targets are
+  // unmatched: fresh, in sceneNodes' order from 14.
+  assert.deepEqual(ids(next), [1, 2, 3, 4, 5, 14, 15, 16, 17, 18, 19, 20, 13]);
+  assert.deepEqual(tiers(r), { source: 0, path: 6, placement: 0, fresh: 7, lost: [6, 7, 8, 9, 10, 11, 12] });
+  // The same bytes: the components and top's occurrence by source; asm's placements under asm as matched by name;
+  // the roots, alike by name, by place (their targets 9 and 6, their transforms).
+  const same = renumbered(twin());
+  const r2 = carryIds(same, twin(), true);
+  assert.deepEqual(ids(same), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(tiers(r2), { source: 4, path: 7, placement: 2, fresh: 0, lost: [] });
+});
+
+test('carryIds: placements alike by name matched by place, whatever their order; alike in place too, none', () => {
+  // asm places b three times more, at 40, 50 and 60 (unnamed: each named for b).
+  const bolts = (xs: number[]) => {
+    const s = placedScene();
+    for (const x of xs) s.components[0]!.parts.push({ part: 1, transform: at(x) });
+    numbered(s);
+    return s;
+  };
+  // Ids: red 1, green 2, l 3, a 4, b 5, asm 6, asm's placements a 7, b 8, b 9, b 10, b 11; top 12, its occurrence
+  // 13; roots 14, 15; the rootPart 16; nextId 17.
+  const earlier = () => bolts([40, 50, 60]);
+  const next = renumbered(bolts([60, 40, 50]));
+  const r = carryIds(next, earlier(), false);
+  assert.deepEqual(next.components[0]!.parts.map((p) => p.id), [7, 8, 11, 9, 10]);
+  assert.deepEqual(tiers(r), { source: 0, path: 12, placement: 4, fresh: 0, lost: [] });
+  // One moved (50 to 55): fresh, its earlier id lost; two at one place (60 twice): both fresh, 11 lost.
+  const moved = renumbered(bolts([40, 55, 60, 60]));
+  const r2 = carryIds(moved, earlier(), false);
+  assert.deepEqual(moved.components[0]!.parts.map((p) => p.id), [7, 8, 9, 17, 18, 19]);
+  assert.deepEqual(tiers(r2), { source: 0, path: 12, placement: 2, fresh: 3, lost: [10, 11] });
+  // The same bytes change none of that: placements have no source.
+  const same = renumbered(bolts([40, 55, 60, 60]));
+  carryIds(same, earlier(), true);
+  assert.deepEqual(same.components[0]!.parts.map((p) => p.id), [7, 8, 9, 17, 18, 19]);
+  // Alike in place before, one now: it takes neither (ids: asm's placements a 7, b 8, b 9, b 10; nextId 16).
+  const one = renumbered(bolts([60]));
+  const r3 = carryIds(one, bolts([60, 60]), false);
+  assert.deepEqual(one.components[0]!.parts.map((p) => p.id), [7, 8, 16]);
+  assert.deepEqual(r3.lost, [9, 10]);
+});
+
+test('carryIds: placements alike under two parents, each matched under its own', () => {
+  // asm and top each place b at 40 and at 50: by place, the parent tells them apart.
+  const two = () => {
+    const s = placedScene();
+    for (const c of s.components) c.parts.push({ part: 1, transform: at(40) }, { part: 1, transform: at(50) });
+    numbered(s);
+    return s;
+  };
+  // Ids: asm 6, its placements a 7, b 8, b 9, b 10; top 11, its placements b 12, b 13, its occurrence 14.
+  const next = renumbered(two());
+  next.components[1]!.parts.reverse();
+  const r = carryIds(next, two(), false);
+  assert.deepEqual(next.components.map((c) => c.parts.map((p) => p.id)), [[7, 8, 9, 10], [13, 12]]);
+  assert.equal(r.placement, 5);
+});
+
+test('carryIds: placements alike by name and by transform told apart by their targets', () => {
+  // asm places a and b, both named x, both at 40: the name alike, so by place, where only the target differs.
+  const x = () => {
+    const s = placedScene();
+    s.components[0]!.parts.push({ part: 0, name: 'x', transform: at(40) }, { part: 1, name: 'x', transform: at(40) });
+    numbered(s);
+    return s;
+  };
+  // Ids: asm 6, its placements a 7, b 8, x (a) 9, x (b) 10.
+  const next = renumbered(x());
+  next.components[0]!.parts.reverse();
+  const r = carryIds(next, x(), false);
+  assert.deepEqual(next.components[0]!.parts.map((p) => p.id), [10, 9, 8, 7]);
+  assert.equal(r.placement, 2);
+});
+
+test('carryIds: a placement under an unmatched parent is never taken for one at the top', () => {
+  // The top places a, at 10 as asm does. asm renamed in next (and other bytes): unmatched, so its placements are
+  // fresh, and so are top's occurrence of it and the root placing it (named for it, their target unmatched); the
+  // top's a, moved to 11, keeps its id by name.
+  const top = (xs: number[]) => {
+    const s = placedScene();
+    for (const x of xs) s.rootParts!.push({ part: 0, transform: at(x) });
+    numbered(s);
+    return s;
+  };
+  // Ids: asm 6, its placements a 7, b 8; top 9, its occurrence 10; roots 11, 12; the rootParts b 13, a 14 (and a 15).
+  const next = renumbered(top([11]));
+  next.components[0]!.name = 'asm2';
+  const r = carryIds(next, top([10]), false);
+  assert.deepEqual(next.rootParts!.map((p) => p.id), [13, 14]);
+  assert.deepEqual(r.lost, [6, 7, 8, 10, 12]);
+  // Two a at the top (at 10 and 50), so by place: the top's at 10 still its own.
+  const twice = renumbered(top([10, 50]));
+  twice.components[0]!.name = 'asm2';
+  carryIds(twice, top([10, 50]), false);
+  assert.deepEqual(twice.rootParts!.map((p) => p.id), [13, 14, 15]);
+});
+
+test('carryIds: a placement whose target is unmatched isn\'t matched by place', () => {
+  // asm places b twice (at 40 and 50), so b's placements go by place. In next, b renamed (no source, so unmatched
+  // by any tier): its placements can't be placed; a's keeps its id by name.
+  const s0 = () => {
+    const s = placedScene();
+    s.components[0]!.parts.push({ part: 1, transform: at(40) });
+    numbered(s);
+    return s;
+  };
+  const next = renumbered(s0());
+  next.parts[1]!.name = 'b2';
+  const r = carryIds(next, s0(), true);
+  // Ids earlier: a 4, b 5, asm 6, placements a 7, b 8, b 9; top 10, occurrence 11; roots 12, 13; rootPart 14.
+  assert.deepEqual(next.components[0]!.parts.map((p) => p.id), [7, 16, 17]);
+  assert.equal(next.parts[1]!.id, 15);
+  assert.deepEqual(r.lost, [5, 8, 9, 14]);
+});
+
+test('carryIds: nodes sharing a source are never dealt in order; a node dropped since leaves its id lost', () => {
   const earlier = placedScene();
   // Two components with one source: asm's (step #20) given to top too.
   earlier.components[1]!.sources = [{ format: 'step', id: 20 }];
   const next = placedScene();
   next.components[1]!.sources = [{ format: 'step', id: 20 }];
-  // A third with that source, and a name of its own: none left for it by source, nor by path.
+  // A third with that source, and a name of its own: matched by neither; asm and top by name.
   next.components.push({ name: 'extra', sources: [{ format: 'step', id: 20 }], properties: {}, parts: [],
     children: [] });
   giveSceneIds(next);
-  carryIds(next, earlier);
+  const r = carryIds(next, earlier, true);
   assert.deepEqual(ids(next), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 11, 12, 13]);
-  // b dropped: b's 5 and its placements' 8 and 13 not given again.
+  assert.deepEqual([r.source, r.fresh], [2, 1]);
+  // b dropped: b's 5 and its placements' 8 and 13 lost, not given again.
   const fewer = placedScene();
   fewer.parts.pop();
   fewer.components[0]!.parts.pop();
   fewer.rootParts = [];
   fewer.layers[0]!.faces = [];
   giveSceneIds(fewer);
-  carryIds(fewer, placedScene());
+  assert.deepEqual(carryIds(fewer, placedScene(), true).lost, [5, 8, 13]);
   assert.deepEqual(ids(fewer), [1, 2, 3, 4, 6, 7, 9, 10, 11, 12]);
+  // Lost ids ascending, whatever their order before: parts a and b numbered 5 and 4, both renamed (so are their
+  // placements, named for them, whose targets are unmatched), with the rootPart b.
+  const swapped = placedScene();
+  swapped.parts[0]!.id = 5;
+  swapped.parts[1]!.id = 4;
+  const renamed = renumbered(placedScene());
+  renamed.parts[0]!.name = 'x';
+  renamed.parts[1]!.name = 'y';
+  assert.deepEqual(carryIds(renamed, swapped, false).lost, [4, 5, 7, 8, 13]);
   // A later node, unmatched, fresh from 14, not 5.
   const after = structuredClone(fewer);
   after.parts.push({ ...after.parts[0]!, name: 'new', sources: [] });
   giveSceneIds(after);
-  carryIds(after, fewer);
+  carryIds(after, fewer, true);
   assert.equal(after.parts[1]!.id, 14);
 });
 
@@ -122,7 +309,7 @@ test('carryIds: an earlier id goes once, though another node takes its path', ()
   next.parts[0]!.name = 'z';
   next.parts.push({ ...next.parts[1]!, name: 'a', sources: [] });
   giveSceneIds(next);
-  carryIds(next, placedScene());
+  carryIds(next, placedScene(), true);
   assert.deepEqual(next.parts.map((p) => p.id), [4, 5, 14]);
 });
 
@@ -132,34 +319,42 @@ test('carryIds: fresh ids above every earlier id, whatever its counter says', ()
   const next = placedScene();
   next.parts.push({ ...next.parts[1]!, name: 'new', sources: [] });
   giveSceneIds(next);
-  carryIds(next, earlier);
+  carryIds(next, earlier, false);
   assert.equal(next.parts[2]!.id, 14);
   assert.equal(next.nextId, 15);
 });
 
-test('carryIds: a part reference never takes an occurrence\'s id, though named the same', () => {
-  // top's occurrence of asm (10, path top/asm) gone; a part reference named asm in its place: fresh.
+test('carryIds: a part reference never takes an occurrence\'s id, though named the same or placed alike', () => {
+  // top's occurrence of asm (10) gone; a part reference named asm in its place, at its transform: fresh.
   const next = placedScene();
   next.components[1]!.children = [];
-  next.components[1]!.parts = [{ part: 0, name: 'asm', transform: identity() }];
+  next.components[1]!.parts = [{ part: 0, name: 'asm', transform: at(0, 5) }];
   giveSceneIds(next);
-  carryIds(next, placedScene());
+  const r = carryIds(next, placedScene(), false);
   assert.equal(next.components[1]!.parts[0]!.id, 14);
+  assert.deepEqual(r.lost, [10]);
 });
 
 test('carryIds: its work grows linearly with the scene', () => {
+  // Parts named apart (half with sources), placed by asm under one name, each at its own place.
   const wide = (n: number): Scene => {
     const s = placedScene();
     const asm = s.components[0]!;
     for (let i = 0; i < n; i++) {
       s.parts.push({ ...s.parts[0]!, name: `p${i}`, sources: i % 2 ? [{ format: 'step', id: 100 + i }] : [] });
-      asm.parts.push({ part: s.parts.length - 1, transform: identity() });
+      asm.parts.push({ part: s.parts.length - 1, name: 'bolt', transform: at(i) });
     }
     giveSceneIds(s);
     return s;
   };
-  const work = (n: number) => carryIds(wide(n), wide(n)).work;
-  const small = work(2000), large = work(16000);
+  const run = (n: number) => {
+    const next = renumbered(wide(n));
+    const r = carryIds(next, wide(n), true);
+    assert.equal(r.fresh, 0);
+    assert.equal(r.placement, n);
+    return r.work;
+  };
+  const small = run(2000), large = run(16000);
   assert.ok(large / small < 8 * 1.2, `${small} then ${large}`);
   assert.ok(large / small > 8 * 0.8, `${small} then ${large}`);
 });
@@ -204,6 +399,17 @@ test('a fragment from a file: imported, edges found, parts in the store; made ag
   assert.equal(store.size, 1);
   assert.equal(g.parts[0]!.meshesFromFile![0], f.parts[0]!.meshesFromFile![0]);
   assert.deepEqual(ids(g), ids(f));
+  // Its part renamed since (in the earlier fragment: as if the file said otherwise): from the same bytes its source
+  // (stl #0) still matches; told otherwise, it's fresh.
+  const renamed = structuredClone(f);
+  renamed.parts[0]!.name = 'old';
+  renamed.parts[0]!.id = 77;
+  renamed.nextId = 78;
+  const input = () => ({ format: 'stl', bytes: TET, name: 't.stl' }) as const;
+  const same = (await importFragment(input(), k.params, { store, earlier: renamed, sameSource: true }))!.scene;
+  assert.equal(same.parts[0]!.id, 77);
+  const other = (await importFragment(input(), k.params, { store, earlier: renamed }))!.scene;
+  assert.ok(other.parts[0]!.id! >= 78);
   // Found once: the mesh has its edges now. Edges off: none found.
   assert.equal(detectEdges(f, { edges: { angle: 30, grid: 0.001 } }), 0);
   const bare = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, { ...k.params, edges: 'off' },
@@ -219,6 +425,37 @@ test('a fragment from a file: imported, edges found, parts in the store; made ag
   assert.equal(detectEdges(withModel, k.params), 0);
   assert.equal(mesh.edges, undefined);
 });
+
+test('prepareImports: an import made again carries ids by source only where its source\'s hash is the one before',
+  async () => {
+    const fragments = new Fragments(), store = new PartStore();
+    const open = async () => ({ format: 'stl', bytes: TET, name: 't.stl' }) as const;
+    const made = async (line: string) => {
+      const t = tree([line]);
+      assert.equal((await prepareImports(t, fragments, await importKeys(t), open, { store })).size, 0);
+      return fragments.latest('a1')!.scene;
+    };
+    // Its part renamed in the fragment kept, so only its source (stl #0) can match it.
+    const rename = (s: Scene) => {
+      s.parts[0]!.name = 'old';
+      s.parts[0]!.id = 77;
+      s.nextId = Math.max(s.nextId ?? 0, 78);
+    };
+    rename(await made(LINE));
+    assert.equal(fragments.latestSource('a1'), HASH);
+    // Other options (another key: made again), the same hash: carried.
+    const moved = await made(`${LINE} edges=off`);
+    assert.equal(moved.parts[0]!.id, 77);
+    rename(moved);
+    // Another hash (the same bytes opened, but the line says they differ): fresh; that hash now the latest's.
+    const other = 'cd'.repeat(32);
+    const revised = await made(`import a1 "t.stl" size=${TET.length} sha256=${other}`);
+    assert.ok(revised.parts[0]!.id! >= 78);
+    assert.equal(fragments.latestSource('a1'), other);
+    // Kept without a source: none said, so none matches by source.
+    fragments.set('k', fragments.latest('a1')!, 'a1');
+    assert.equal(fragments.latestSource('a1'), undefined);
+  });
 
 test('the import runner: a fragment grafted where its line says; not at hand, not ready, saying why', async () => {
   const t = tree([LINE, `import a2 "u.stl" size=1 sha256=${'cd'.repeat(32)}`,

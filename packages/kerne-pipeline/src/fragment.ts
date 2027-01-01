@@ -6,7 +6,7 @@
 
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { coded, type Diagnostic, floatPositions, hasCode, keepDefinitions, type PoolErrorCode, type Scene,
-  sceneNodes, segmentsOf } from '@ncotb/cad-scene';
+  sceneNodes } from '@ncotb/cad-scene';
 import { importModel, type ModelInput, withImportChoices } from '@ncotb/importers';
 import { graftRunner, isProblem, leaves, type Operation, type Optree, problem, type Problem,
   type Runner } from '@ncotb/kerne-optree';
@@ -62,14 +62,21 @@ export function takeOf(scene: Scene, take: Take): Scene | undefined {
   return scene;
 }
 
-/** A node's keys for carryIds: by its first source, and by its path. */
-interface NodeKeys { id: number; source?: string; path: string }
+/**
+ * A node's keys for carryIds: by its first source; a definition's by its kind and name (`path`); a placement's by
+ * where it is (`place`: a child or a part reference, its parent definition's index among the keys (-1 the top), its
+ * own name, else its target's, its target's index, and its transform's numbers).
+ */
+interface NodeKeys {
+  id: number;
+  source?: string;
+  path?: string;
+  place?: { kind: string; parent: number; name: string; target: number; transform: string };
+}
 
 /**
- * Each node of a scene (sceneNodes' order) with its keys: its kind with its first source's format and id; and its
- * path, a definition's its kind and its name's segment among its table's (segmentsOf: the k-th of a name `name:k`), a
- * placement's its parent definition's path (none at the top) with its segment among its siblings (named by its own
- * name, else its target's; children before part references, at the top root parts before roots).
+ * Each node of a scene (sceneNodes' order) with its keys (NodeKeys). Names are whole, never numbered among those
+ * alike: a number by file order is what a revision changes.
  */
 function nodeKeys(s: Scene, count: { work: number }): NodeKeys[] {
   const out: NodeKeys[] = [];
@@ -77,99 +84,153 @@ function nodeKeys(s: Scene, count: { work: number }): NodeKeys[] {
     const f = n.sources?.[0];
     return f ? `${kind}\u0000${f.format}\u0000${f.id}` : undefined;
   };
-  const defs = (kind: string, rows: { name?: string }[]) => segmentsOf(rows.map((r) => r.name ?? ''))
-    .map((seg) => `${kind}\u0000${seg}`);
-  const mPaths = defs('material', s.materials), lPaths = defs('layer', s.layers), pPaths = defs('part', s.parts);
-  const cPaths = defs('component', s.components);
-  const placements = (parent: string, children: typeof s.roots, refs: readonly { name?: string; part: number }[],
-    childrenFirst: boolean) => {
-    const childNames = children.map((o) => o.name ?? s.components[o.component]?.name ?? '');
-    const refNames = refs.map((r) => r.name ?? s.parts[r.part]?.name ?? '');
-    const segs = segmentsOf(childrenFirst ? childNames.concat(refNames) : refNames.concat(childNames));
-    const c = childrenFirst ? 0 : refNames.length, r = childrenFirst ? childNames.length : 0;
-    return { child: (k: number) => `${parent}/o\u0000${segs[c + k]}`,
-      ref: (k: number) => `${parent}/r\u0000${segs[r + k]}` };
-  };
-  s.materials.forEach((m, i) => out.push({ id: m.id!, ...opt(src('material', m)), path: mPaths[i]! }));
-  s.layers.forEach((l, i) => out.push({ id: l.id!, path: lPaths[i]! }));
-  s.parts.forEach((p, i) => out.push({ id: p.id!, ...opt(src('part', p)), path: pPaths[i]! }));
+  const path = (kind: string, n: { name?: string }) => `${kind}\u0000${n.name ?? ''}`;
+  // Where each part and component lands among the keys (a component's placements follow it).
+  const partAt = new Float64Array(s.parts.length), compAt = new Float64Array(s.components.length);
+  let at = s.materials.length + s.layers.length;
+  for (let i = 0; i < s.parts.length; i++) partAt[i] = at++;
   s.components.forEach((c, i) => {
-    out.push({ id: c.id!, ...opt(src('component', c)), path: cPaths[i]! });
-    const at = placements(cPaths[i]!, c.children, c.parts, true);
-    c.parts.forEach((r, k) => out.push({ id: r.id!, path: at.ref(k) }));
-    c.children.forEach((o, k) => out.push({ id: o.id!, ...opt(src('occurrence', o)), path: at.child(k) }));
+    compAt[i] = at;
+    at += 1 + c.parts.length + c.children.length;
   });
-  const top = placements('', s.roots, s.rootParts ?? [], false);
-  s.roots.forEach((o, k) => out.push({ id: o.id!, ...opt(src('occurrence', o)), path: top.child(k) }));
-  (s.rootParts ?? []).forEach((r, k) => out.push({ id: r.id!, path: top.ref(k) }));
+  const tf = (t: ArrayLike<number> | undefined) => (t ? Array.from(t).join(',') : '');
+  // (A target index past its table: -1, never matched by place.)
+  const refsOf = (parent: number,
+    refs: readonly { id?: number; name?: string; part: number; transform?: ArrayLike<number> }[]) => {
+    for (const r of refs) out.push({ id: r.id!, place: { kind: 'r', parent, name: r.name ?? s.parts[r.part]?.name ?? '',
+      target: partAt[r.part] ?? -1, transform: tf(r.transform) } });
+  };
+  const childrenOf = (parent: number, children: typeof s.roots) => {
+    for (const o of children) out.push({ id: o.id!, ...opt(src('occurrence', o)), place: { kind: 'o', parent,
+      name: o.name ?? s.components[o.component]?.name ?? '', target: compAt[o.component] ?? -1,
+      transform: tf(o.transform) } });
+  };
+  for (const m of s.materials) out.push({ id: m.id!, ...opt(src('material', m)), path: path('material', m) });
+  for (const l of s.layers) out.push({ id: l.id!, path: path('layer', l) });
+  for (const p of s.parts) out.push({ id: p.id!, ...opt(src('part', p)), path: path('part', p) });
+  for (const c of s.components) {
+    const me = out.length;
+    out.push({ id: c.id!, ...opt(src('component', c)), path: path('component', c) });
+    refsOf(me, c.parts);
+    childrenOf(me, c.children);
+  }
+  // (sceneNodes' order: a component's part references before its children; at the top, roots first.)
+  childrenOf(-1, s.roots);
+  refsOf(-1, s.rootParts ?? []);
   count.work += out.length;
   return out;
 }
 const opt = (source: string | undefined) => (source === undefined ? {} : { source });
 
-/** What carryIds did: how many nodes took an earlier id, how many a fresh one; `work` the steps taken. */
+/**
+ * What carryIds did: how many nodes took an earlier id by each kind of match, how many a fresh one, the earlier ids
+ * none took; `work` the steps taken.
+ */
 export interface Carried {
-  /** Nodes given an earlier fragment's id. */
-  carried: number;
+  /** Nodes matched by their first source (only where both fragments come from the same source bytes). */
+  source: number;
+  /**
+   * Nodes matched by a path unique on both sides: a definition's kind and name; a placement's own name (else its
+   * target's) under its parent as matched.
+   */
+  path: number;
+  /** Placements matched by their parent, their target and their transform, unique on both sides. */
+  placement: number;
   /** Nodes given a fresh id. */
   fresh: number;
+  /** The earlier fragment's ids that no node took, ascending: retired, never given again. */
+  lost: number[];
   /** Keys compared and nodes visited: what a test of its growth counts. */
   work: number;
 }
 
 /**
  * Gives a fragment made again (`next`, its ids as its import gave them) the ids of the earlier fragment's nodes it
- * matches: by source first (a node's kind and its first source's format and id), then by path (nodeKeys), each
- * earlier id taken once; where several of `next`'s nodes share a key, they take that key's earlier ids in order (in
- * sceneNodes' order), the rest falling through to the path. The others get fresh ids from the earlier fragment's
- * counter, so a number once given (even to a node dropped since) never goes to another. By sorted keys, not a search
- * per node.
+ * matches, each earlier id taken once, a node matched by one kind of key closed to the later ones: by source first (a
+ * node's kind and its first source's format and id), only where `sameSource` (both fragments from the same source
+ * bytes: a source's entity numbers, STEP's `#n`, say nothing across two files); then a definition by its kind and
+ * name; then a placement by its name (its own, else its target's) under its parent as matched; then a placement by
+ * its place (its parent's and its target's ids as matched, and its transform, exactly). A key matches only where it is
+ * unique among the unmatched nodes on both sides: nodes alike (twelve bolts named the same) are never paired by their
+ * order, which a revision can change; those the place can't tell apart stay unmatched. A missed match is better than
+ * a wrong one. The others get fresh ids from the earlier fragment's counter, so a number once given (even to a node
+ * dropped since) never goes to another. By sorted keys, not a search per node.
  */
-export function carryIds(next: Scene, earlier: Scene): Carried {
+export function carryIds(next: Scene, earlier: Scene, sameSource: boolean): Carried {
   const count = { work: 0 };
   const was = nodeKeys(earlier, count), now = nodeKeys(next, count);
   // (By index into `was`, not a Set of ids: a scene's nodes may pass a Set's 2^24.)
   const taken = new Uint8Array(was.length);
   const give = new Float64Array(now.length);
-  // One pass per kind of key: earlier's entries sorted by key (stable: ties in sceneNodes' order), then each of
-  // next's nodes still unmatched, sorted the same, walked beside them.
-  const pass = (pick: (k: NodeKeys) => string | undefined) => {
-    const a = was.flatMap((k, i) => (pick(k) !== undefined && !taken[i] ? [i] : []))
-      .sort((x, y) => cmp(pick(was[x]!)!, pick(was[y]!)!));
-    const b = now.flatMap((k, i) => (pick(k) !== undefined && !give[i] ? [i] : []))
-      .sort((x, y) => cmp(pick(now[x]!)!, pick(now[y]!)!));
+  // The kind of key each of next's nodes matched by: 1 source, 2 path, 3 place.
+  const tier = new Uint8Array(now.length);
+  // One pass per kind of key: each side's unmatched nodes with a key, sorted by it, walked beside each other; a key
+  // matches where it occurs once on each side.
+  const pass = (t: number, wasKey: (i: number) => string | undefined, nowKey: (i: number) => string | undefined) => {
+    const keyed = (n: number, skip: (i: number) => boolean, key: (i: number) => string | undefined) => {
+      const rows: { i: number; k: string }[] = [];
+      for (let i = 0; i < n; i++) {
+        if (skip(i)) continue;
+        const k = key(i);
+        if (k !== undefined) rows.push({ i, k });
+      }
+      return rows.sort((x, y) => cmp(x.k, y.k));
+    };
+    const a = keyed(was.length, (i) => taken[i] === 1, wasKey);
+    const b = keyed(now.length, (i) => give[i] !== 0, nowKey);
     count.work += a.length + b.length;
     let i = 0;
     for (let j = 0; j < b.length;) {
-      const key = pick(now[b[j]!]!)!;
-      while (i < a.length && cmp(pick(was[a[i]!]!)!, key) < 0) i++, count.work++;
-      // Next's nodes of this key against earlier's, in order.
-      let k = i;
-      while (j < b.length && pick(now[b[j]!]!) === key) {
-        count.work++;
-        while (k < a.length && pick(was[a[k]!]!) === key && taken[a[k]!]) k++, count.work++;
-        if (k < a.length && pick(was[a[k]!]!) === key) {
-          give[b[j]!] = was[a[k]!]!.id;
-          taken[a[k]!] = 1;
-          k++;
-        }
-        j++;
+      const key = b[j]!.k;
+      let j2 = j + 1;
+      while (j2 < b.length && b[j2]!.k === key) j2++, count.work++;
+      while (i < a.length && cmp(a[i]!.k, key) < 0) i++, count.work++;
+      let i2 = i;
+      while (i2 < a.length && a[i2]!.k === key) i2++, count.work++;
+      if (j2 - j === 1 && i2 - i === 1) {
+        give[b[j]!.i] = was[a[i]!.i]!.id;
+        taken[a[i]!.i] = 1;
+        tier[b[j]!.i] = t;
       }
+      i = i2;
+      j = j2;
     }
   };
-  pass((k) => k.source);
-  pass((k) => k.path);
+  if (sameSource) pass(1, (i) => was[i]!.source, (i) => now[i]!.source);
+  pass(2, (i) => was[i]!.path, (i) => now[i]!.path);
+  // A placement's keys need its parent matched (and its place, its target): their ids then the same on both sides,
+  // the top's 0. Its parent and its target are definitions, all matched or not by now.
+  const nameKey = (p: NodeKeys['place'], idOf: (k: number) => number) => {
+    if (!p) return undefined;
+    const parent = p.parent < 0 ? 0 : idOf(p.parent);
+    return p.parent >= 0 && !parent ? undefined : `${p.kind}\u0000${parent}\u0000${p.name}`;
+  };
+  const placeKey = (p: NodeKeys['place'], idOf: (k: number) => number) => {
+    if (!p || p.target < 0) return undefined;
+    const parent = p.parent < 0 ? 0 : idOf(p.parent), target = idOf(p.target);
+    if ((p.parent >= 0 && !parent) || !target) return undefined;
+    return `${p.kind}\u0000${parent}\u0000${target}\u0000${p.transform}`;
+  };
+  const wasId = (k: number) => was[k]!.id, nowId = (k: number) => give[k]!;
+  pass(2, (i) => nameKey(was[i]!.place, wasId), (i) => nameKey(now[i]!.place, nowId));
+  pass(3, (i) => placeKey(was[i]!.place, wasId), (i) => placeKey(now[i]!.place, nowId));
   // Fresh ids above both counters.
   let fresh = Math.max(earlier.nextId ?? 1, 1);
   for (const k of was) if (k.id >= fresh) fresh = k.id + 1;
-  let carried = 0, made = 0, at = 0;
+  const by = [0, 0, 0, 0];
+  let made = 0, at = 0;
   for (const { node } of sceneNodes(next)) {
-    const id = give[at++]!;
-    if (id) node.id = id, carried++;
+    const id = give[at]!;
+    if (id) node.id = id, by[tier[at]!]!++;
     else node.id = fresh++, made++;
+    at++;
   }
   next.nextId = fresh;
-  return { carried, fresh: made, work: count.work };
+  const lost: number[] = [];
+  for (let i = 0; i < was.length; i++) if (!taken[i]) lost.push(was[i]!.id);
+  lost.sort((x, y) => x - y);
+  count.work += was.length;
+  return { source: by[1]!, path: by[2]!, placement: by[3]!, fresh: made, lost, work: count.work };
 }
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -253,6 +314,8 @@ export interface FragmentOptions {
   store: PartStore;
   /** The fragment of the same import made before, whose ids its matching nodes take (carryIds). */
   earlier?: Scene;
+  /** Whether `earlier` was made from the same source bytes (their SHA-256s equal): carryIds' `sameSource`. */
+  sameSource?: boolean;
   /** Told the import's progress. */
   onProgress?: (p: ImportProgress) => void;
   /** Told the healing's events. */
@@ -345,7 +408,7 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
     for (const d of healed.diagnostics) scene.diagnostics.push(d);
   }
   detectEdges(scene, p);
-  if (o.earlier) carryIds(scene, o.earlier);
+  if (o.earlier) carryIds(scene, o.earlier, o.sameSource === true);
   const partKeys: string[] = [];
   for (let i = 0; i < scene.parts.length; i++) {
     const { part, key } = await o.store.put(scene.parts[i]!);
@@ -363,7 +426,8 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
  * @throws FragmentError (`healingFailed`) where healing failed for the host's reasons.
  */
 export async function healRest(fragment: Fragment, p: Pick<ImportParams, 'heal'>,
-  o: Omit<FragmentOptions, 'earlier' | 'onProgress'> & { pool: HealPool }): Promise<Fragment | undefined> {
+  o: Omit<FragmentOptions, 'earlier' | 'sameSource' | 'onProgress'> & { pool: HealPool }):
+  Promise<Fragment | undefined> {
   if (!fragment.unhealed.length || !p.heal.on) return fragment;
   const todo = fragment.unhealed;
   // (Their B-reps copied: healing sets a model on its part's B-rep, and the stored one is shared.)
@@ -394,16 +458,29 @@ export class Fragments {
   private byKey = new Map<string, Fragment>();
   /** Each import's last fragment, by its operation id: the earlier one carryIds reads when it's made again. */
   private byOperation = new Map<string, Fragment>();
+  /** The SHA-256 of the source each import's last fragment was made from, where told. */
+  private sourceOf = new Map<string, string>();
 
   /** The fragment of a key. */
   get(key: string): Fragment | undefined {
     return this.byKey.get(key);
   }
 
-  /** Keeps a fragment under its key, as `operation`'s latest. */
-  set(key: string, fragment: Fragment, operation?: string): void {
+  /**
+   * Keeps a fragment under its key, as `operation`'s latest, made from the source whose SHA-256 is `source` (none
+   * told: an import made again from it carries no ids by source).
+   */
+  set(key: string, fragment: Fragment, operation?: string, source?: string): void {
     this.byKey.set(key, fragment);
-    if (operation !== undefined) this.byOperation.set(operation, fragment);
+    if (operation === undefined) return;
+    this.byOperation.set(operation, fragment);
+    if (source === undefined) this.sourceOf.delete(operation);
+    else this.sourceOf.set(operation, source);
+  }
+
+  /** The SHA-256 of the source an operation's latest fragment was made from, where told. */
+  latestSource(operation: string): string | undefined {
+    return this.sourceOf.get(operation);
   }
 
   /**
@@ -486,7 +563,7 @@ export type Prepared = Map<string, { why: 'noSource' | 'failed'; diagnostics: Di
  */
 export async function prepareImports(tree: Optree, fragments: Fragments,
   keys: ReadonlyMap<string, { params: ImportParams; key: string } | Problem>,
-  open: (p: ImportParams) => Promise<ModelInput | undefined>, o: Omit<FragmentOptions, 'earlier'>,
+  open: (p: ImportParams) => Promise<ModelInput | undefined>, o: Omit<FragmentOptions, 'earlier' | 'sameSource'>,
   onError?: (operation: string, error: unknown) => Diagnostic[]): Promise<Prepared> {
   const out: Prepared = new Map();
   for (const { operation: op, runs } of leaves(tree.nodes)) {
@@ -500,11 +577,12 @@ export async function prepareImports(tree: Optree, fragments: Fragments,
       continue;
     }
     try {
-      const earlier = fragments.latest(op.id)?.scene;
-      const f = await importFragment(input, k.params, { ...o, ...(earlier ? { earlier } : {}) });
+      const earlier = fragments.latest(op.id)?.scene, sha = k.params.source.sha256;
+      const f = await importFragment(input, k.params,
+        { ...o, ...(earlier ? { earlier, sameSource: fragments.latestSource(op.id) === sha } : {}) });
       // (Stopped: nothing kept, nothing said; made when prepared again.)
       if (!f) break;
-      fragments.set(k.key, f, op.id);
+      fragments.set(k.key, f, op.id, sha);
     } catch (e) {
       out.set(op.id, { why: 'failed', diagnostics: onError?.(op.id, e) ?? [] });
     }

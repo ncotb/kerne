@@ -114,6 +114,8 @@ test('loadFile: packed, a pair and a text alone give the tree back, and the frag
     assert.equal(l.fragments.latest('a2'), l.fragments.get(m.k1));
     assert.equal(l.fragments.latest('a3'), l.fragments.get(m.k3));
     assert.equal(l.fragments.latest('a4'), undefined);
+    // And the source each was made from, by its line's hash: a fragment made again from it carries ids by source.
+    assert.deepEqual(['a1', 'a2', 'a3', 'a4'].map((a) => l.fragments.latestSource(a)), [H1, H1, H2, undefined]);
     // Parts' geometry is the loaded store's, shared between the fragments.
     assert.deepEqual([...l.store.keys()].sort(), [...m.store.keys()].sort());
     assert.equal(l.fragments.get(m.k1)!.scene.parts[1]!.meshesFromFile,

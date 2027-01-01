@@ -13,7 +13,8 @@
 
 import { openBrep } from '@ncotb/cad-brep';
 import type { Diagnostic, Measures, Mesh, Scene } from '@ncotb/cad-scene';
-import { type Made, Names, type Outcome } from '@ncotb/kerne-optree';
+import type { Outcome } from '@ncotb/kerne-optree';
+import { type Made, Names } from '@ncotb/kerne-optree/text';
 import type { Json, WorkEvent } from '@ncotb/kerne-session';
 import { decodeBlob, decodeMesh } from './blobs.ts';
 import type { FileNote } from './file-codes.ts';

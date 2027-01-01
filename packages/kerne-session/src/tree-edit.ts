@@ -3,7 +3,7 @@
 
 import { change, copies, group, insert, leaves, move, moveBar, OPTREE_VERSION, parseOptree, printStatement, refOf,
   remove, renameGroup, suppress, ungroup, type Node, type Optree, type Place, type Problem }
-  from '@ncotb/kerne-optree';
+  from '@ncotb/kerne-optree/text';
 import type { Json, TreeEdit, TreePlace } from './types.ts';
 
 /** Why an edit can't be made (the refusal `session.edit`'s data). */
