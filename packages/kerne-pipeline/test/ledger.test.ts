@@ -73,6 +73,12 @@ test('carryAnchors: the anchored numbers go to the nodes they describe; the othe
     ['name', str('zz')]] }, { names: [ref('a2', 50)], values: [['kind', w('part')], ['name', str('a')]] }]);
   assert.deepEqual(r3.ledger.lost, Int32Array.of(40));
   assert.equal(ids(gone)[0], 41);
+  // Anchored numbers in another order than the nodes': each tier's ascending all the same.
+  const swapped = renumbered(placedScene());
+  const r7 = carryAnchors(swapped, 'a1', [{ names: [ref('a1', 30)], values: [['kind', w('part')], ['name', str('a')]] },
+    { names: [ref('a1', 20)], values: [['kind', w('part')], ['name', str('b')]] }]);
+  assert.deepEqual(ids(swapped).slice(3, 5), [30, 20]);
+  assert.deepEqual(r7.ledger.carried, [{ tier: 'path', numbers: Int32Array.of(20, 30) }]);
   // A placement whose parent isn't anchored: not matched by where it is.
   const alone = renumbered(placedScene());
   const r4 = carryAnchors(alone, 'a1', [bInAsm(false)[2]!]);

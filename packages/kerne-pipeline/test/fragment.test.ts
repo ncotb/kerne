@@ -645,6 +645,11 @@ test('healing failed for the host (a job that threw, a build refused): refused, 
     // Healed: stored under a new key, no longer unhealed nor said to have failed; ids and the others as they were.
     const healed: Fragment = (await healRest(f, k.params, { pool: here, workers: 1, store }))!;
     assert.deepEqual(healed.unhealed, []);
+    // Its ledger report kept (the ids are the same).
+    const ledger = { carried: [], lost: Int32Array.of(7), candidateAt: new Int32Array(0),
+      candidates: new Int32Array(0) };
+    assert.equal((await healRest({ ...f, ledger }, k.params, { pool: here, workers: 1, store }))!.ledger, ledger);
+    assert.equal('ledger' in healed, false);
     assert.ok(healed.scene.parts[i]!.brep!.analysis);
     assert.notEqual(healed.partKeys[i], key);
     assert.equal(store.get(healed.partKeys[i]!)!.brep, healed.scene.parts[i]!.brep);

@@ -300,10 +300,7 @@ function anchorKeys(operation: string, anchors: readonly Anchor[]): NodeKeys[] {
 export function carryAnchors(next: Scene, operation: string, anchors: readonly Anchor[]): Carried {
   const count = { work: 0 };
   const was = anchorKeys(operation, anchors);
-  let top = 1;
-  for (const k of was) if (k.id >= top) top = k.id + 1;
-  count.work += was.length;
-  return carryKeys(next, was, top, true, count);
+  return carryKeys(next, was, 1, true, count);
 }
 
 /**
