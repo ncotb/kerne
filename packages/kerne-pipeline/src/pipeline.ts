@@ -143,8 +143,10 @@ export interface PipelineOptions {
   revealAlpha?: number;
   /**
    * What became of the details below an import's parts (faces, edges: `faces/face#12`) when it was made again from
-   * other source bytes: triples of a part's stable name and a detail before and after, a detail lost in none. None
-   * by default: nothing yet matches details.
+   * other source bytes: triples of a part's stable name and a detail before and after, a detail lost in none. The
+   * part is the last name of the path a key names it by (splitKey's last name: `a1.9` of `a1.6/a1.9/faces/face#12`),
+   * so a triple rewrites every key that ends at that part whatever the placements above it; the detail the rest of
+   * the key. None by default: nothing yet matches details.
    */
   matchDetails?: (operation: string, earlier: Fragment, now: Fragment) => [part: string, before: string,
     after: string][];
