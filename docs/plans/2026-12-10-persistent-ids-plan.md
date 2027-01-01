@@ -17,7 +17,7 @@ Contents:
 ## Scope and caveats (the user's)
 
 - **Within one scene's life:** a file imported once, then healed, edited by our own (future) kernel operations, and saved and loaded in our own format (`2026-12-10-scene-format-evaluation.md`: the lean is JSON plus raw buffers in a zip container).
-- **Importing a foreign file again** (STEP or any other format) is not expected to give the same ids as the first import: CAD systems renumber on every export, and even the same file read again gets ids only as stable as the importer's rules. Mitigation: avoid workflows that import a file again. Best-effort topological matching of a new import against an old one is possible in principle but is not part of this plan, and is to be avoided if at all possible.
+- **Importing a foreign file again** (taken up since, in `2027-01-01-persistent-references-plan.md`, which replaces this caveat) (STEP or any other format) is not expected to give the same ids as the first import: CAD systems renumber on every export, and even the same file read again gets ids only as stable as the importer's rules. Mitigation: avoid workflows that import a file again. Best-effort topological matching of a new import against an old one is possible in principle but is not part of this plan, and is to be avoided if at all possible.
 - **Merging** two or more files (STEP, other formats, or our own) into one scene: the first file keeps its ids; the second and later get theirs reassigned as they're loaded (offset above the scene's counter). Doing such a merge again after any source file changed is not supported, as above.
 
 ## Where ids are today (findings)
@@ -108,7 +108,7 @@ A survey made on 2026-11-14, before this plan, of how open source CAD systems ke
   - `F<feature>:side:<sketch curve>`, `:start`, `:end`;
   - `F<f>:blend(<edge>)`, `F<f>:inner(<face>)`;
   - pattern copies `<name>@F<pattern>.<instance>`;
-  - imported (STEP) faces `F<import>:link:<digest>`, matched by geometry.
+  - faces of a linked part `F<import>:link:<digest>`, the digest a hash of the face's name in the source part; a linked STEP file's faces are numbered, the numbers carried across its revisions by geometry (`2027-01-01-persistent-references-plan.md`).
 - **Splits and merges:**
   - Pieces of a split face are told apart by their neighbours, as in `F2:top#[F2:side:l4,F4:side:l4]`. Failing that they get ordinals `#k`, marked unverified.
   - A merged face takes the common parent's name and keeps the others as aliases.
