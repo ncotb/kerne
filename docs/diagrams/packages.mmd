@@ -12,6 +12,7 @@ flowchart TD
   model["The data model: cad-scene, cad-brep"]
   apps --> pipeline & importers & kin & session & optree & formats & tess
   pipeline --> session & importers
+  session --> optree
   importers --> formats
   formats --> step & geom & model
   tess --> geom & model

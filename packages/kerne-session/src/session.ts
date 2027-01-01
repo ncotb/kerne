@@ -4,7 +4,9 @@
 
 import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
 import { parseCommand } from './parse.ts';
+import { emptyOptree, type Optree, printOptree } from '@ncotb/kerne-optree';
 import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
+import { applyEdits, goneKeys, isEditFault, sameRun } from './tree-edit.ts';
 import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,
   Who, WorkEvent, WorkKind } from './types.ts';
 
@@ -33,6 +35,8 @@ export interface SessionOptions {
    * or none. Not asked of a source an undo or redo opens again: it was checked when first opened.
    */
   checkOpen?: (source: Json) => HostRefusal | undefined;
+  /** The host's check of a file a `load` names, as `checkOpen` is of a source. */
+  checkLoad?: (file: Json) => HostRefusal | undefined;
 }
 
 /** What a command gave: the events to send every client, in order, and what the host is to do. */
@@ -48,6 +52,8 @@ interface RestorePoint { source: Json; overrides: OverrideChange[]; selection: s
 
 /** An undoable change: what it replaced and what it set. */
 type Change =
+  /** `dropped`: the overrides that went with operations the edit deleted. `runs`: the scene differs. */
+  | { kind: 'tree'; before: Optree; after: Optree; dropped: OverrideChange[]; runs: boolean }
   | { kind: 'settings'; before: Record<string, Json>; after: Record<string, Json>; mesh: boolean }
   | { kind: 'appearance'; before: OverrideChange[]; after: OverrideChange[]; selection?: [string[], string[]] }
   | { kind: 'detection'; before: Json; after: Json }
@@ -70,6 +76,7 @@ export class Session {
   private readonly undoOpen: boolean;
   private readonly undoFirstOpen: boolean;
   private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
+  private readonly checkLoad: ((file: Json) => HostRefusal | undefined) | undefined;
 
   constructor(options: SessionOptions = {}) {
     this.digestEvery = options.digestEvery ?? 64;
@@ -77,6 +84,7 @@ export class Session {
     this.undoOpen = options.undoOpen ?? true;
     this.undoFirstOpen = options.undoFirstOpen ?? true;
     this.checkOpen = options.checkOpen;
+    this.checkLoad = options.checkLoad;
     this.shared.detection = options.detection ?? null;
     for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
   }
@@ -130,6 +138,18 @@ export class Session {
     return out;
   }
 
+  /**
+   * Every optree the session can still come to: the one it holds, and each an undo or a redo would put in its
+   * place. In no order, and a tree may come more than once. A host keeps what their imports name (an upload).
+   */
+  trees(): Optree[] {
+    const out = [this.shared.optree];
+    for (const stack of [this.undos, this.redos]) {
+      for (const e of stack) if (e.kind === 'tree') out.push(e.before, e.after);
+    }
+    return out;
+  }
+
   /** What the work of that number says: its event, or none where that work isn't the one under way (stopped). */
   report(work: number, event: WorkEvent): SessionEvent[] {
     const events: SessionEvent[] = [];
@@ -165,13 +185,13 @@ export class Session {
   }
 
   /**
-   * The work under way stopped for other work to take its place; refused during an export, which nothing takes
-   * the place of.
+   * The work under way stopped for other work to take its place; refused during an export or a save, which nothing
+   * takes the place of.
    */
   private preempt(command: string, by: Who, out: Accepted): Refusal | undefined {
     const w = this.shared.work;
     if (!w) return undefined;
-    if (w.kind === 'export') return refusal('session.busy', { command, work: w.kind });
+    if (w.kind === 'export' || w.kind === 'save') return refusal('session.busy', { command, work: w.kind });
     out.effects.push({ stop: w.id });
     this.emit(out.events, { type: 'ended', work: w.id, outcome: 'cancelled' }, { by });
     return undefined;
@@ -181,12 +201,21 @@ export class Session {
     const work = ++this.lastWork;
     this.emit(out.events, { type: 'began', work, kind, ...(request !== undefined ? { request } : {}) }, { by });
     out.effects.push({ start: work, kind, by, ...(kind === 'open' ? { source: this.shared.source! } : {}),
-      ...(request !== undefined ? { request } : {}) });
+      ...(kind === 'load' ? { file: this.shared.file! } : {}), ...(request !== undefined ? { request } : {}) });
   }
 
-  /** The scene meshed again, or, where it hasn't come yet, its source opened again (with the settings as they are). */
+  /**
+   * The scene meshed again, or, where it hasn't come yet, its optree run or its source opened again (with the
+   * settings as they are).
+   */
   private remesh(by: Who, out: Accepted): void {
-    this.begin(this.shared.scene ? 'mesh' : 'open', by, out);
+    this.begin(this.shared.scene ? 'mesh' : this.shared.source !== undefined ? 'open' : 'run', by, out);
+  }
+
+  /** Both stacks emptied: what follows can't be undone past. */
+  private forget(): void {
+    this.undos.length = 0;
+    this.redos.length = 0;
   }
 
   /** Each change's node as it is: what undoing the changes sets. */
@@ -202,22 +231,58 @@ export class Session {
 
   private run(cmd: Command, by: Who, out: Accepted, undone?: 'undo' | 'redo'): Refusal | HostRefusal | undefined {
     const s = this.shared, more = { by, ...(undone ? { undone } : {}) };
-    const needsScene = (): Refusal | undefined => (s.source === undefined
+    const needsScene = (): Refusal | undefined => (s.source === undefined && !s.optree.nodes.length
       ? refusal('session.nothingOpen', { command: cmd.type }) : undefined);
+    const busy = (...kinds: WorkKind[]): Refusal | undefined => (s.work && kinds.includes(s.work.kind)
+      ? refusal('session.busy', { command: cmd.type, work: s.work.kind }) : undefined);
     switch (cmd.type) {
+      case 'new': case 'load': {
+        // (Before anything stops: a file refused leaves the work under way.)
+        const bad = busy('export', 'save') ?? (cmd.type === 'load' ? this.checkLoad?.(cmd.file) : undefined);
+        if (bad) return bad;
+        this.preempt(cmd.type, by, out);
+        this.forget();
+        this.emit(out.events, { type: 'reset', ...(cmd.type === 'load' ? { file: cmd.file } : {}),
+          text: printOptree(emptyOptree()), overrides: [], selection: [] }, more);
+        this.begin(cmd.type === 'load' ? 'load' : 'run', by, out);
+        return undefined;
+      }
+      case 'edit': {
+        if (s.source !== undefined) return refusal('session.noTree', { command: cmd.type });
+        // (A load under way has yet to say the tree the edits would be of.)
+        const bad = busy('export', 'save', 'load');
+        if (bad) return bad;
+        const after = applyEdits(s.optree, cmd.edits);
+        if (isEditFault(after)) return refusal('session.edit', after);
+        if (printOptree(after) === printOptree(s.optree)) return undefined;
+        const runs = !sameRun(s.optree, after);
+        if (runs) this.preempt(cmd.type, by, out);
+        const dropped = goneKeys(s.overrides.keys(), s.optree, after)
+          .map((key): OverrideChange => [key, s.overrides.get(key)!]);
+        this.push({ kind: 'tree', before: s.optree, after, dropped, runs });
+        this.emit(out.events, { type: 'edited', edits: cmd.edits }, more);
+        if (runs) this.begin('run', by, out);
+        return undefined;
+      }
+      case 'save': {
+        if (s.source !== undefined) return refusal('session.noTree', { command: cmd.type });
+        if (s.work) return refusal('session.busy', { command: cmd.type, work: s.work.kind });
+        this.begin('save', by, out, cmd.request);
+        return undefined;
+      }
       case 'open': {
         // (Before anything stops: a source refused leaves the work under way.)
-        if (s.work?.kind === 'export') return refusal('session.busy', { command: cmd.type, work: 'export' });
-        const bad = this.checkOpen?.(cmd.source);
+        const bad = busy('export', 'save') ?? this.checkOpen?.(cmd.source);
         if (bad) return bad;
-        const stop = this.preempt(cmd.type, by, out);
-        if (stop) return stop;
-        if (this.undoOpen && (s.source !== undefined || this.undoFirstOpen)) {
+        this.preempt(cmd.type, by, out);
+        // (An optree the source takes the place of doesn't come back: no undo reaches past it.)
+        const tree = s.source === undefined && (s.optree.nodes.length > 0 || s.file !== undefined);
+        if (tree) this.forget();
+        if (!tree && this.undoOpen && (s.source !== undefined || this.undoFirstOpen)) {
           this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
             : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });
         } else {
-          this.undos.length = 0;
-          this.redos.length = 0;
+          this.forget();
         }
         this.emit(out.events, { type: 'opened', source: cmd.source }, more);
         this.begin('open', by, out);
@@ -310,17 +375,27 @@ export class Session {
     if (!entry) return refusal(way === 'undo' ? 'session.nothingToUndo' : 'session.nothingToRedo', {});
     const s = this.shared, more = { by, undone: way }, back = way === 'undo';
     // (What stops the work under way, checked before anything moves: refused, the stacks are as they were.)
-    const stops = entry.kind === 'open' || (entry.kind === 'settings' && entry.mesh);
-    if (stops && s.work?.kind === 'export') return refusal('session.busy', { command: way, work: 'export' });
+    const stops = entry.kind === 'open' || (entry.kind === 'settings' && entry.mesh)
+      || (entry.kind === 'tree' && entry.runs);
+    const w = s.work;
+    if (w && ((stops && (w.kind === 'export' || w.kind === 'save'))
+      || (entry.kind === 'tree' && (w.kind === 'save' || w.kind === 'load')))) {
+      return refusal('session.busy', { command: way, work: w.kind });
+    }
     from.pop();
     to.push(entry);
     if (stops) this.preempt(way, by, out);
     // (The change's own event is the next.)
     entry.at = this.seq + 1;
     switch (entry.kind) {
+      case 'tree':
+        this.emit(out.events, { type: 'tree', text: printOptree(back ? entry.before : entry.after),
+          ...(back && entry.dropped.length ? { overrides: entry.dropped } : {}) }, more);
+        if (entry.runs) this.begin('run', by, out);
+        break;
       case 'settings':
         this.emit(out.events, { type: 'settings', changes: back ? entry.before : entry.after }, more);
-        if (entry.mesh && s.source !== undefined) this.remesh(by, out);
+        if (entry.mesh && (s.source !== undefined || s.optree.nodes.length)) this.remesh(by, out);
         break;
       case 'appearance':
         this.emit(out.events, { type: 'appearance', changes: back ? entry.before : entry.after,

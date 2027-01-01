@@ -52,7 +52,15 @@ export interface WorkHost {
    * read: its name and bytes.
    */
   read(file: Json): Promise<{ name: string; bytes: Uint8Array }>;
-  /** The session's state, to read: the settings to mesh with, detection's values, the overrides an export applies. */
+  /**
+   * The bytes of the source an optree's import names (its name, its URL where it has one, its size and SHA-256),
+   * where the host has them or can fetch them; undefined where it can't. Whoever asks checks the hash.
+   */
+  source?(named: { name: string; url?: string; size: number; sha256: string }): Promise<Uint8Array | undefined>;
+  /**
+   * The session's state, to read: the optree to run, the settings to mesh with, detection's values, the overrides
+   * an export applies and a save writes.
+   */
   shared: Shared;
 }
 
@@ -60,7 +68,10 @@ export interface WorkHost {
 export interface Pipeline {
   /**
    * Work started (an effect's `start`); resolves with how it ended (Session.end) and the end's detail: an export's,
-   * `{ blob, name }`, its file put in the host's blobs under kind `export`. After `stop` for its number, what it
+   * `{ blob, name }`, its file put in the host's blobs under kind `export`. A `load` says the file's text as
+   * `{ type: 'tree', text }` before anything of its scene; a run (a load's too) says `{ type: 'ran', ... }`, its
+   * operations' outcomes and the names they made, before its `scene`; a save says `{ type: 'saved', file? }` once
+   * written, `file` where the session's file is now another. After `stop` for its number, what it
    * says counts for nothing and it should end soon.
    */
   start(effect: Extract<Effect, { start: number }>, host: WorkHost): Promise<{ outcome: Outcome; detail?: Json }>;

@@ -467,6 +467,9 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
             case 'export':
               return await exportIt(run, host, (effect.request ?? {}) as unknown as ExportCommand, effect.by.client,
                 stop);
+            default:
+              return { outcome: 'failed', detail: { error: `this pipeline does no ${effect.kind}`,
+                code: 'unsupported' } };
           }
         } catch (e) {
           if (run.stopped) return { outcome: 'cancelled' };

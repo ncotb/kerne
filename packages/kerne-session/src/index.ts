@@ -10,4 +10,6 @@ export { parseCommand } from './parse.ts';
 export { applyEvent, canonical, digest, emptyShared, joinEvents, Replica, sameJson, sceneDigest, type Applied,
   type Shared } from './shared.ts';
 export type { BlobStore, ClientMessage, Pipeline, ServerMessage, WorkHost } from './wire.ts';
+export { APPEARANCE_RECORD, overridesOf, recordsOf } from './records.ts';
+export { applyEdits, goneKeys, isEditFault, operationsOf, runLines, sameRun, type EditFault } from './tree-edit.ts';
 export { Session, type Accepted, type SessionOptions } from './session.ts';
