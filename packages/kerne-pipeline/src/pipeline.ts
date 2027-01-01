@@ -31,7 +31,7 @@
 // host's thread, as it runs on the model worker's in the viewer: a server keeps its connections on another.
 
 import { type AppearanceEntry, applyFailing, coded, copyStructure, type Diagnostic, type Mesh, type Part,
-  partInstances, type Scene, sha256 } from '@ncotb/cad-scene';
+  partInstances, RECORDS_VERSION, type Scene, sha256, type TessellatorInfo } from '@ncotb/cad-scene';
 import { BINARY_EXTENSION, type Blob as FileBlob, isFileProblem, PACKED_EXTENSION, TEXT_EXTENSION,
   writeContainer } from '@ncotb/kerne-file';
 import { Executor, isProblem, leaves, type Names, type Operation, type Optree, refsIn, type Runner }
@@ -207,10 +207,24 @@ const KNOWN_KINDS: readonly string[] = [...FILE_KINDS, 'scene', 'mesh'];
 /** The kind of a part's kept meshing in a file. */
 const MESH_KIND = 'mesh';
 
-/** A keep parameter set's tag in a `mesh` blob's key: the first 16 hex digits of its SHA-256. */
-async function paramsTag(params: string): Promise<string> {
+/**
+ * What of the build a part's meshing depends on beyond its settings, as tess-cache's cacheKey takes it: the
+ * tessellator's name, version (the fallback's with it) and the options its init was given that change meshes, and the
+ * records' version. A part's key holds the rest (healing's version, where healing changed the model).
+ */
+export function buildOf(info: TessellatorInfo): string {
+  const options = info.meshOptions ? Object.keys(info.meshOptions).sort().map((k) => [k, info.meshOptions![k]]) : [];
+  return JSON.stringify([info.name, info.version, options, RECORDS_VERSION]);
+}
+
+/**
+ * A keep parameter set's tag in a `mesh` blob's key, with the build that meshed (buildOf): the first 16 hex digits of
+ * their SHA-256, so a file saved by one build serves its meshes to no build that would mesh otherwise.
+ */
+async function paramsTag(params: string, build: string): Promise<string> {
   let s = '';
-  for (const b of (await sha256(new TextEncoder().encode(params))).subarray(0, 8)) s += b.toString(16).padStart(2, '0');
+  const bytes = new TextEncoder().encode(`${params}\u0000${build}`);
+  for (const b of (await sha256(bytes)).subarray(0, 8)) s += b.toString(16).padStart(2, '0');
   return s;
 }
 
@@ -491,7 +505,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     loaded: undefined as Loaded | undefined, sources: new Map<string, Uint8Array>(), slotted: new Set<string>(),
     names: undefined as Names | undefined, keys: [] as (string | undefined)[],
     sceneBytes: undefined as Uint8Array | undefined, tree: false, params: undefined as string | undefined,
-    carried: [] as FileBlob[] };
+    build: undefined as string | undefined, carried: [] as FileBlob[] };
   let runner: Runner = () => undefined;
   const newExecutor = () => new Executor({ runners: { import: (op, c) => runner(op, c) } });
   let executor = newExecutor();
@@ -512,6 +526,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     st.keys = [];
     st.sceneBytes = undefined;
     st.params = undefined;
+    st.build = undefined;
     st.carried = [];
     executor = newExecutor();
   }
@@ -561,8 +576,9 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     const settings = settingsOf(host), failed = await oracle, slot = slotOf(settings), params = keepParams(settings);
     const s = sayer(run, host, settings, failed);
     try {
-      const { pool, workers: n } = await tessellation.get(settings, workers);
+      const { pool, workers: n, tess } = await tessellation.get(settings, workers);
       if (cancelled()) return 'cancelled';
+      const build = buildOf(tess.info);
       const keys = await importKeys(tree);
       const source = host.source?.bind(host);
       // (The host asked for the source, then for each file beside it, by its name and SHA-256 and the source it's
@@ -647,6 +663,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       }
       st.keys = partKeys;
       st.params = params;
+      st.build = build;
       st.keep.retain(keepKeys(partKeys));
       if (cancelled()) return 'cancelled';
       last = { scene, settings };
@@ -727,7 +744,9 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     }
     const text = 'packed' in bytes ? loaded.container!.text! : bytes.text;
     forget(loaded);
-    await fromContainer(loaded, settingsOf(host));
+    // (The tessellator the run after meshes with: its pool made here, the run's the same.)
+    const { tess } = await tessellation.get(settingsOf(host), workers);
+    await fromContainer(loaded, settingsOf(host), buildOf(tess.info));
     host.say({ type: 'tree', text: new TextDecoder().decode(text) });
     if (loaded.problems.length) {
       return { outcome: 'failed', detail: { code: 'parse', problems: loaded.problems as unknown as Json } };
@@ -742,10 +761,10 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
    * carried to the next save as they are; each part's kept meshing (`mesh` blobs) whose slot and parameters are the
    * settings', put in the keep whole (one that doesn't read is left out, and its part meshed).
    */
-  async function fromContainer(loaded: Loaded, settings: TessellationSettings): Promise<void> {
+  async function fromContainer(loaded: Loaded, settings: TessellationSettings, build: string): Promise<void> {
     const c = loaded.container;
     if (!c) return;
-    const params = keepParams(settings), tail = `.${slotOf(settings)}.${await paramsTag(params)}`;
+    const params = keepParams(settings), tail = `.${slotOf(settings)}.${await paramsTag(params, build)}`;
     for (const { kind, key } of c.blobs) {
       if (KNOWN_KINDS.includes(kind) && kind !== MESH_KIND) continue;
       const bytes = c.blob(kind, key);
@@ -777,8 +796,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       { source: (h) => st.loaded?.source(h) ?? st.sources.get(h), ...(comment ? { comment } : {}) });
     const blobs: FileBlob[] = [...saved.blobs], notes: FileNote[] = [...saved.notes];
     if (st.tree && st.sceneBytes) blobs.push({ kind: 'scene', key: 'bar', bytes: st.sceneBytes });
-    if (request.meshes && st.tree && last && st.params !== undefined) {
-      const slot = slotOf(last.settings), p = await paramsTag(st.params), seen = new Set<string>();
+    if (request.meshes && st.tree && last && st.params !== undefined && st.build !== undefined) {
+      const slot = slotOf(last.settings), p = await paramsTag(st.params, st.build), seen = new Set<string>();
       for (const i of partsToMesh(last.scene)) {
         const key = st.keys[i];
         if (key === undefined || seen.has(key)) continue;
