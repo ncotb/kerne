@@ -1138,10 +1138,11 @@ export class Geometry {
     /** The pole lines and apexes: each along u (isoU) or v, at its parameter. */
     poles: { isoU: boolean; at: number }[];
   } {
-    const [n, out] = this.call('face_closure', face, { out: 'f64', n: 2 });
-    if (n! < 0) return { status: STATUS[-n!]!, uPeriod: 0, vPeriod: 0, poles: [] };
-    const o = out as Float64Array, v = this.scratch(), poles: { isoU: boolean; at: number }[] = [];
-    for (let i = 0; i < n!; i++) poles.push({ isoU: v[2 * i] === 1, at: v[2 * i + 1]! });
+    // Not through call(), which keeps outputs only for a return of 0: this one returns the pole count.
+    const o = new Float64Array(2), n = this.fn('face_closure')(this.live(), face, { out: o });
+    if (n < 0) return { status: STATUS[-n]!, uPeriod: 0, vPeriod: 0, poles: [] };
+    const v = this.scratch(), poles: { isoU: boolean; at: number }[] = [];
+    for (let i = 0; i < n; i++) poles.push({ isoU: v[2 * i] === 1, at: v[2 * i + 1]! });
     return { status: 'ok', uPeriod: o[0]!, vPeriod: o[1]!, poles };
   }
 
