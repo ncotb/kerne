@@ -14,6 +14,8 @@ export type { Leaf, Ref, Unmet } from './refs.ts';
 export { change, copies, find, fresh, group, insert, move, moveBar, refer, remove, renameGroup, suppress,
   ungroup } from './edit.ts';
 export type { Found, Place } from './edit.ts';
+export { Names } from './names.ts';
+export type { Made } from './names.ts';
 export { IDENTITY, matrixOf, placementOf, stretchMatrix } from './placement.ts';
 export type { Placement, Stretch } from './placement.ts';
 export { decode, encode, isOperationType, keyOrder, KEY_ORDER } from './operations.ts';

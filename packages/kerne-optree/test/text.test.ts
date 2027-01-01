@@ -53,8 +53,8 @@ test('specifiers: static imports and re-exports, types too, side effects, import
 test('text.ts reaches no package (cad-scene above all) and not run.ts', () => {
   const g = graph(path.join(SRC, 'text.ts'));
   assert.deepEqual(g.bare, []);
-  assert.deepEqual(g.files, ['codes.ts', 'edit.ts', 'operations.ts', 'placement.ts', 'refs.ts', 'syntax.ts',
-    'text.ts', 'tree.ts']);
+  assert.deepEqual(g.files, ['codes.ts', 'edit.ts', 'names.ts', 'operations.ts', 'placement.ts', 'refs.ts',
+    'syntax.ts', 'text.ts', 'tree.ts']);
   // (The check sees cad-scene where it is imported: the executor's graph.)
   assert.deepEqual(graph(path.join(SRC, 'run.ts')).bare, ['@ncotb/cad-scene']);
 });
@@ -66,11 +66,11 @@ test('the package\'s entries: ./text is text.ts; the index has all of it, the sa
   const t = text as Record<string, unknown>, ix = index as Record<string, unknown>;
   for (const k of ['emptyOptree', 'parseOptree', 'printOptree', 'printStatement', 'OPTREE_VERSION', 'refOf', 'leaves',
     'change', 'copies', 'group', 'insert', 'move', 'moveBar', 'remove', 'renameGroup', 'suppress', 'ungroup', 'refer',
-    'isKey', 'list', 'num', 'numberOf', 'str', 'word']) {
+    'isKey', 'list', 'num', 'numberOf', 'str', 'word', 'Names']) {
     assert.ok(t[k] !== undefined, k);
   }
   for (const k of Object.keys(t)) assert.equal(ix[k], t[k], k);
-  for (const k of ['Executor', 'graftRunner', 'Names', 'structuralRunner']) {
+  for (const k of ['Executor', 'graftRunner', 'structuralRunner']) {
     assert.equal(t[k], undefined, k);
     assert.ok(ix[k] !== undefined, k);
   }
