@@ -117,6 +117,23 @@ Backlog, but the design leaves room: a `handle` record naming a node or face for
 
 Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer steps; steps 5 and 7 before the optree plan's last step.
 
+## Step 2 in detail
+
+What each package is to hold, as decided; step 3 fills in an import's evidence.
+
+- **kerne-optree:**
+  - **`refer(optree, from, to)`** (edit.ts): every word that is the name `from`, in any operation's values (lists included), written `to`; the rules of order checked as `change` checks them. The one edit a repair is.
+  - **Why a name does not resolve:** `optree.unresolved`'s data gains `why`: `lost` (its maker ran and has given that number, and makes no such thing now), `waiting` (its maker is suppressed, below the bar, or failed), `never` (its maker ran and never gave that number). Decided from the maker's outcome and its ledger's limit, not from the scene alone.
+  - **A run's result lists its references:** for each running operation, each name it holds with its status (resolved, or the three above), so a host shows the References list without running anything again.
+  - **A runner reports its ledger's run:** beside what it made, how each number was carried (by tier), the numbers lost, and for each lost number its candidates, as data in its outcome.
+  - **`anchor` records:** `anchor a1.57 <key=value ...>`, and below a part `anchor (a1.3 a1.57) at="faces/face#12" <key=value ...>`, the values the maker's type's to say (as an operation's are). Read on load and handed to the maker's runner with no earlier fragment at hand; written on save.
+- **kerne-pipeline:** the ledger kept with each import's fragment (in the binary); on save, an anchor for each name the tree's operations, the appearance records and the selection's keys hold, from the ledger; on load, the anchors given to the imports that find no fragment. After a run that made an import again from other source bytes, the pairs of detail keys to rewrite (a part's name, the detail before, the detail after) said with `ran`.
+- **kerne-session:**
+  - **The edit `refer {from, to}`:** `refer` on the tree, and the same rewrite of every override's and selection's key that has `from` among its names. Where a key rewritten meets one already there, the one there stays and takes from the other only the slots it lacks.
+  - **A run's rewrites folded:** the pairs `ran` brings rewrite override and selection keys below their part, as part of the edit that started the run: its undo entry keeps them and undoes them with it.
+  - **Keys that resolve to nothing are kept** (they go only with an operation deleted, as now), so an override applies again when its name returns; a host lists them from the run's references and the names table.
+  - Anchors are not the session's: as overrides' records, they are made at a save and read at a load.
+
 ## Decisions for the user
 
 1. **Decided (the user, 2027-01-01): the text carries anchors,** so a load without the binary goes through the matcher. Not taken: the ledger only in the binary, such a load failing the imports whose numbers were carried (simpler and never ambiguous, but the text no complete copy of the file).
