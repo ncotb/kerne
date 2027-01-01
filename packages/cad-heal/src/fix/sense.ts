@@ -59,9 +59,17 @@ const OFF = 10;
 export function faceWinding(g: Geometry, d: BrepData, f: number, part = tolerances(d).part):
   { w: number; period: number; poles: number } | undefined {
   const s = d.face.surface[f]!, si = g.surfaceInfo(s);
-  const fi = g.faceInfo(f), tol = Math.max(part,
-    fi.status === 'ok' && Number.isFinite(fi.placedError) ? fi.placedError : 0);
   if (si.status !== 'ok' || (si.uPeriod > 0) === (si.vPeriod > 0)) return undefined;
+  // (The face API's placed error only raises the tolerance a use is told within, and faceInfo costs far more than
+  // the rest of this: asked only of a face with a sample past the part's and its edge's tolerance.)
+  let placed: number | undefined;
+  const placedError = () => {
+    if (placed === undefined) {
+      const fi = g.faceInfo(f);
+      placed = fi.status === 'ok' && Number.isFinite(fi.placedError) ? fi.placedError : 0;
+    }
+    return placed;
+  };
   // (c: the periodic coordinate; o: the other.)
   const c = si.uPeriod > 0 ? 0 : 1, o = 1 - c, P = c ? si.vPeriod : si.uPeriod;
   const sing = g.surfaceSingularities(s);
@@ -84,14 +92,16 @@ export function faceWinding(g: Geometry, d: BrepData, f: number, part = toleranc
       const q = g.evalCoedge(k, ts, 0);
       if (q.status !== 'ok' || q.statuses.some((x) => x)) return undefined;
       const st = q.values.length / ts.length, at = (i: number) => [q.values[st * i]!, q.values[st * i + 1]!];
-      const E = d.coedge.edge[k]!, curve = d.edge.curve[E]!, off = OFF * Math.max(tol, d.edge.tolerance[E]! || 0);
+      const E = d.coedge.edge[k]!, curve = d.edge.curve[E]!, edgeTol = d.edge.tolerance[E]! || 0;
+      const off = OFF * Math.max(part, edgeTol);
       if (curve >= 0) {
         const xyz = g.evalCurve(curve, ts, 0), uv = g.evalSurface(s, Float64Array.from(ts.flatMap((_, i) => at(i))), 0);
         if (xyz.status !== 'ok' || uv.status !== 'ok') return undefined;
         const cs = xyz.values.length / ts.length, ss = uv.values.length / ts.length;
         for (let i = 0; i < ts.length; i++) {
-          if (Math.hypot(xyz.values[cs * i]! - uv.values[ss * i]!, xyz.values[cs * i + 1]! - uv.values[ss * i + 1]!,
-            xyz.values[cs * i + 2]! - uv.values[ss * i + 2]!) > off) return undefined;
+          const gap = Math.hypot(xyz.values[cs * i]! - uv.values[ss * i]!,
+            xyz.values[cs * i + 1]! - uv.values[ss * i + 1]!, xyz.values[cs * i + 2]! - uv.values[ss * i + 2]!);
+          if (gap > off && gap > OFF * Math.max(part, placedError(), edgeTol)) return undefined;
         }
       }
       // (A use through a pole, not only to it: a meridian, its u turning half a period there; not told.)

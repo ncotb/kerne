@@ -21,10 +21,12 @@ const on = { fixes: { loopSense: true } };
  * #8400's). `topFree`: the top arc this face's alone too; else face 2, the half disk at z = 10 (its diameter 15),
  * shares it. `pcurve`: the bottom arc's use given the p-curve u = t, v = 0 (exact on the whole circle). `off`: the
  * top arc's radius 5 + off, its use given the p-curve u = t, v = 10 (on the surface, so `off` from its curve, and not
- * placed by the face API: no placed error). `uncertainty`: the part's (NaN: none stated).
+ * placed by the face API: no placed error). `lift`: the top arc instead the circle through C and D whose middle is
+ * `lift` off the surface (its ends on it), its tolerance 2e-4 and its use bare, so the face API places it off the
+ * surface within 100 x that, its placed error about `lift`. `uncertainty`: the part's (NaN: none stated).
  */
-function halfCylinder({ wrong = false, topFree = false, pcurve = false, off = 0, uncertainty = 0.01 } = {}):
-  BrepData {
+function halfCylinder({ wrong = false, topFree = false, pcurve = false, off = 0, lift = 0, uncertainty = 0.01 } =
+  {}): BrepData {
   const b = new BrepBuilder(Number.isNaN(uncertainty) ? {} : { uncertainty });
   const cyl = b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
     radius: 5 });
@@ -36,14 +38,18 @@ function halfCylinder({ wrong = false, topFree = false, pcurve = false, off = 0,
   const e11 = b.addEdge({ curve: circle(0), start: A, end: B, sameSense: !wrong, id: 11 });
   const e12 = b.addEdge({ curve: line([-5, 0, 0], [0, 0, 1]), start: B, end: C, sameSense: true, range: [0, 10],
     id: 12 });
-  const e13 = b.addEdge({ curve: circle(10, 5 + off), start: C, end: D, sameSense: false, id: 13 });
+  // (The lifted circle: its centre y0 off the axis, its radius R = 5 + lift - y0 through C and D: R^2 = 25 + y0^2.)
+  const y0 = (10 * lift + lift * lift) / (10 + 2 * lift), R = 5 + lift - y0;
+  const e13 = lift ? b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { origin: [0, y0, 10], axis: [0, 0, 1],
+    xDir: [1, 0, 0] }, radius: R }), start: C, end: D, sameSense: false, id: 13, tolerance: 2e-4 })
+    : b.addEdge({ curve: circle(10, 5 + off), start: C, end: D, sameSense: false, id: 13 });
   const e14 = b.addEdge({ curve: line([5, 0, 10], [0, 0, -1]), start: D, end: A, sameSense: true, range: [0, 10],
     id: 14 });
   const use = (edge: number, orientation: 'forward' | 'reversed' = 'forward') => ({ edge, orientation });
   const faces = [{ face: b.addFace({ surface: cyl, sameSense: true, id: 1, loops: [{ kind: 'edge', bound: 'outer',
     coedges: [{ ...use(e11), ...pcurve && { pcurve: b.addCurve({ kind: 'line', point: [0, 0], direction: [1, 0],
-      magnitude: 1 }) } }, use(e12), { ...use(e13), ...off && { pcurve: b.addCurve({ kind: 'line', point: [0, 10],
-      direction: [1, 0], magnitude: 1 }) } }, use(e14)] }] }), sense: true }];
+      magnitude: 1 }) } }, use(e12), { ...use(e13), ...off && { pcurve: b.addCurve({ kind: 'line',
+      point: [0, 10], direction: [1, 0], magnitude: 1 }) } }, use(e14)] }] }), sense: true }];
   if (!topFree) {
     const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 10], axis: [0, 0, 1], xDir: [1, 0, 0] } });
     const e15 = b.addEdge({ curve: line([5, 0, 10], [-1, 0, 0]), start: D, end: C, sameSense: true, range: [0, 10],
@@ -413,6 +419,37 @@ test('the late face bounds count the faces orientShells\' faces step flipped by 
     [{ turned: [row(1), row(4)], reversed: [], alone: [] }]);
   const again = await healPart(r.model, opts, module);
   assert.ok(Buffer.from(again.model.buffer).equals(Buffer.from(r.model.buffer)), 'healed again: the same');
+});
+
+/** `g` with its faceInfo calls counted. */
+function counted(g: Geometry): { n: number } {
+  const c = { n: 0 }, own = g.faceInfo.bind(g);
+  g.faceInfo = (...a: Parameters<Geometry['faceInfo']>) => (c.n++, own(...a));
+  return c;
+}
+
+test('faceWinding asks faceInfo only of a face with a use past the part\'s and its edge\'s tolerance, and tells it '
+  + 'within the placed error then; a face not closed one way, never', () => {
+  // (Every use on its curve: no call. The half disk, a plane: no call.)
+  const exact = halfCylinder({ uncertainty: 1e-6 });
+  let w: number;
+  {
+    using g = new Geometry(module, new Uint8Array(exact.buffer));
+    const c = counted(g);
+    w = faceWinding(g, exact, 0, 1e-6)!.w;
+    assert.equal(faceWinding(g, exact, 1, 1e-6), undefined);
+    assert.equal(c.n, 0);
+  }
+  // (The top arc 0.01 off the surface at its middle, its use bare: placed by the face API, about 0.01 off its curve
+  // there, past 10 x its tolerance 2e-4 but within 10 x its placed error.)
+  const d = halfCylinder({ lift: 0.01, uncertainty: 1e-6 });
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  const placed = g.faceInfo(0).placedError;
+  assert.ok(placed > 0.005 && placed < 0.02, `placed error ${placed}`);
+  const c = counted(g);
+  const x = faceWinding(g, d, 0, 1e-6);
+  assert.ok(x && Math.abs(x.w - w) < 1e-6, JSON.stringify(x));
+  assert.equal(c.n, 1);
 });
 
 test('faceWinding: a use\'s image off its curve told within OFF x the part tolerance, 1e-5 mm where the part states '
