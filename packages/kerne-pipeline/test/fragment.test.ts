@@ -298,13 +298,20 @@ test('a fragment stopped keeps nothing, said by nothing; prepared again, made wh
     const failed = await prepareImports(t, fragments, keys, open, { store, ...(pool ? { pool } : {}),
       cancelled: () => ++asked === stopAt });
     assert.equal(asked, stopAt);
-    assert.deepEqual([fragments.get(k.key), fragments.latest('a1'), failed.size, store.size], [undefined, undefined,
-      0, 0]);
+    assert.deepEqual([[...fragments.keys()], fragments.latest('a1'), failed.size, store.size], [[], undefined, 0, 0]);
     await prepareImports(t, fragments, keys, open, { store, ...(pool ? { pool } : {}) });
-    const f = fragments.get(k.key)!;
-    assert.equal(f.parts[0]!.meshesFromFile![0]!.edges!.length, 6);
+    const made: Scene = fragments.get(k.key)!;
+    assert.equal(made.parts[0]!.meshesFromFile![0]!.edges!.length, 6);
     assert.equal(store.size, 1);
   }
+  // Stopped in the first of two imports: the second not opened.
+  const two = tree([LINE, `import a2 "u.stl" size=1 sha256=${'cd'.repeat(32)}`]);
+  const opened: string[] = [];
+  let asked = 0;
+  const fragments = new Fragments();
+  await prepareImports(two, fragments, await importKeys(two), async (p) => (opened.push(p.source.name), open()),
+    { store: new PartStore(), cancelled: () => ++asked === 2 });
+  assert.deepEqual([opened, [...fragments.keys()]], [['t.stl'], []]);
   // Stopped while healing (once a part is healed): none; again, every part healed.
   const input = await healStep();
   const store = new PartStore();
