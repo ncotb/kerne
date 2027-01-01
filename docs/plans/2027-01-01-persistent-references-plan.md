@@ -96,7 +96,7 @@ Every reference, each run, resolves as one of: **exact**; **carried** (with its 
 - **A References list:** every lost or ambiguous reference, those with the most dependents first, each with what refers to it.
 - **The old shown beside the new:** the earlier fragment drawn as a ghost (it is in the binary and the part store until dropped), the lost entity highlighted, candidates ranked.
 - **A fix is an edit of every consumer:** pointing a lost name at its replacement rewrites the name in each line that holds it (operations, overrides, anchors, handles) as one edit, undone as one; the text always says directly what each line refers to. Accepting a suggestion is the same edit. Within the session, one fix runs the matcher again seeded with it, which can settle its neighbours; the pairing is not kept in the file.
-- **Bulk:** accept every suggestion that is alone for its name.
+- **Bulk:** accept every suggestion that is alone for its name; and, asked for by the user, take the best candidate of every name still tied (first in a fixed order), as one edit, undone as one.
 
 ### Names the user gives
 
@@ -119,6 +119,6 @@ Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer
 
 1. **Decided (the user, 2027-01-01): the text carries anchors,** so a load without the binary goes through the matcher. Not taken: the ledger only in the binary, such a load failing the imports whose numbers were carried (simpler and never ambiguous, but the text no complete copy of the file).
 2. **Decided (the user, 2027-01-01): a fix is an edit of each consumer,** every line naming the lost entity rewritten in one edit. Not taken: a record at the producer (`was a1.57 a1.203`) that every consumer resolves through (one line per fix and the pairing kept for later reimports, but references indirect and chains to collapse).
-3. A tie: unmatched with suggestions (proposed), or the best candidate taken and flagged.
+3. **Decided (the user, 2027-01-01): a tie matches nothing,** its candidates kept as suggestions, with an action the user invokes that takes the best candidate of every name still tied. Not taken: the best candidate always taken and flagged (the model keeps building, but a wrong guess acts until someone reads the list); unmatched with no such action.
 4. Faces and edges of a revised part: the new part's rows keep the file's ids and references go through the ledger, or the rows are renumbered to the earlier ids.
 5. How much of steps 5 to 7 is in this plan's first pass.
