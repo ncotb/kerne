@@ -16,15 +16,16 @@
 // `meshing` counts; `bounds` a sphere), `export-progress` (two counts); an export's end, its files and diagnostics as
 // blobs.
 //
-// An optree's work (run, load, save) keeps what it made between works: each import's fragment and the store of
-// their parts (fragment.ts, part-store.ts), until a load; what meshing gave each part, by its geometry key, under
-// one set of meshing parameters (mesh-keep.ts), so a run meshes only the parts it lacks. A run says `ran` (its
-// outcomes, names table and what opening sources noted, as blobs) before its scene, whose blob gives each part the
-// keep had for `held` (its model, measures, file meshes' facts and found edges as blobs, `drawn` an index), no mesh,
-// held or files event said for it; a load says `tree` (the file's text) first; a save says `saved` once its bytes
-// are put. Mesh again after a run runs the tree again. A stretch that can't keep a part's B-rep (a shear) is
-// meshed from the part's mesh: the run is made again once, the imports concerned given their fragment's copy with
-// those parts' meshes (optree-run.ts); a fragment's own parts are never changed.
+// An optree's work (run, load, save) keeps what it made between works: each import's fragment and the store of their
+// parts (fragment.ts, part-store.ts), until a load; what meshing gave each part, by its geometry key, under one set of
+// meshing parameters (mesh-keep.ts), so a run meshes only the parts it lacks. A run says `ran` (its outcomes, names
+// table and what opening sources noted, as blobs; `rewrites` inline, the details an import made again from other bytes
+// moved, those an override or the selection holds) before its scene, whose blob gives each part the keep had for `held`
+// (its model, measures, file meshes' facts and found edges as blobs, `drawn` an index), no mesh, held or files event
+// said for it; a load says `tree` (the file's text) first; a save says `saved` once its bytes are put. Mesh again after
+// a run runs the tree again. A stretch that can't keep a part's B-rep (a shear) is meshed from the part's mesh: the run
+// is made again once, the imports concerned given their fragment's copy with those parts' meshes (optree-run.ts); a
+// fragment's own parts are never changed.
 //
 // One work at a time: each start waits for the last to end (a stopped one ends soon: its tessellation's workers are
 // stopped), and nothing is said for a work after its stop. Heavy work here (importing, finding edges) runs on the
@@ -34,7 +35,8 @@ import { type AppearanceEntry, applyFailing, coded, copyStructure, type Diagnost
   partInstances, RECORDS_VERSION, type Scene, sha256, type TessellatorInfo } from '@ncotb/cad-scene';
 import { BINARY_EXTENSION, type Blob as FileBlob, isFileProblem, PACKED_EXTENSION, TEXT_EXTENSION,
   writeContainer } from '@ncotb/kerne-file';
-import { Executor, isProblem, leaves, type Names, type Operation, type Optree, refsIn, type Runner }
+import { type Anchor, anchorsOf, Executor, isProblem, leaves, type Names, type Operation, type Optree, refsIn,
+  type Runner, withAnchors }
   from '@ncotb/kerne-optree';
 import { type Effect, type Json, type Outcome, type Override, type Pipeline, recordsOf, type WorkEvent,
   type WorkHost } from '@ncotb/kerne-session';
@@ -51,6 +53,7 @@ import { type FileNote, fileNote } from './file-codes.ts';
 import { FragmentError, type Fragment, Fragments, healRest, importKeys, importRunner, prepareImports }
   from './fragment.ts';
 import type { ImportParams } from './import-op.ts';
+import { anchorsToSave, splitKey } from './ledger.ts';
 import { type KeptPart, keepParams, MeshKeep } from './mesh-keep.ts';
 import { firstPaths, type PartOrigin, partOrigins, stretchNeeds, withSlots } from './optree-run.ts';
 import { PartStore } from './part-store.ts';
@@ -138,6 +141,13 @@ export interface PipelineOptions {
   draco?: Record<string, unknown>;
   /** The opacity of a revealed node's ghosts in exports (shownEditsOf). */
   revealAlpha?: number;
+  /**
+   * What became of the details below an import's parts (faces, edges: `faces/face#12`) when it was made again from
+   * other source bytes: triples of a part's stable name and a detail before and after, a detail lost in none. None
+   * by default: nothing yet matches details.
+   */
+  matchDetails?: (operation: string, earlier: Fragment, now: Fragment) => [part: string, before: string,
+    after: string][];
 }
 
 /** What the pipeline holds as the page would: a copy of the scene, its parts' models, the parts with found edges. */
@@ -499,13 +509,16 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
    * An optree's state between works: the fragments its imports made and the store their parts are in (held until a
    * load), the meshes kept, the file loaded (its kept sources), the sources imports keep opened this session, the
    * imports given a fragment's copy last run (a checkpoint holds its parts), and the last run's names, geometry keys
-   * and scene blob. `tree` whether the scene held is a run's (Mesh again runs the tree again) or an open's.
+   * and scene blob; each import's fragment and source as the last `ran` said them (what keys' details are of); the
+   * anchors last read (a load's text) or written (a save's): the session's tree keeps no records.
+   * `tree` whether the scene held is a run's (Mesh again runs the tree again) or an open's.
    */
   const st = { fragments: new Fragments(), store: new PartStore(), keep: new MeshKeep(),
     loaded: undefined as Loaded | undefined, sources: new Map<string, Uint8Array>(), slotted: new Set<string>(),
     names: undefined as Names | undefined, keys: [] as (string | undefined)[],
     sceneBytes: undefined as Uint8Array | undefined, tree: false, params: undefined as string | undefined,
-    build: undefined as string | undefined, carried: [] as FileBlob[] };
+    build: undefined as string | undefined, carried: [] as FileBlob[], anchors: [] as Anchor[],
+    saidRan: new Map<string, { fragment: Fragment; source: string | undefined }>() };
   let runner: Runner = () => undefined;
   const newExecutor = () => new Executor({ runners: { import: (op, c) => runner(op, c) } });
   let executor = newExecutor();
@@ -528,7 +541,39 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     st.params = undefined;
     st.build = undefined;
     st.carried = [];
+    st.anchors = loaded ? anchorsOf(loaded.tree) : [];
+    st.saidRan.clear();
     executor = newExecutor();
+  }
+
+  /**
+   * The details to rewrite after a run (matchDetails'), for the running imports whose latest fragment is of other
+   * bytes than the one the last `ran` said for them (the keys are that one's: a run stopped before its `ran` moved
+   * nothing): only each (part, detail) an override's or the selection's key holds, ordered by part then detail, each
+   * once; a detail lost (no `after`) or unmoved none. Said whatever started the run: the session keeps them only for
+   * an edit's.
+   */
+  function detailRewrites(host: WorkHost, tree: Optree): [string, string, string][] {
+    if (!opts.matchDetails) return [];
+    const heldPairs = new Set<string>();
+    for (const key of [...host.shared.overrides.keys(), ...host.shared.selection]) {
+      const { names, detail } = splitKey(key), last = names[names.length - 1];
+      if (last && detail) heldPairs.add(`${last.operation}.${last.number}\u0000${detail}`);
+    }
+    if (!heldPairs.size) return [];
+    const out: [string, string, string][] = [];
+    for (const { operation: { id: op, type }, runs } of leaves(tree.nodes)) {
+      const was = type === 'import' && runs ? st.saidRan.get(op) : undefined;
+      if (!was) continue;
+      const now = st.fragments.latest(op);
+      if (!now || now === was.fragment || st.fragments.latestSource(op) === was.source) continue;
+      for (const t of opts.matchDetails(op, was.fragment, now)) {
+        const moved = t[2] !== undefined && t[2] !== '' && t[2] !== t[1];
+        if (moved && heldPairs.has(`${t[0]}\u0000${t[1]}`)) out.push([t[0], t[1], t[2]]);
+      }
+    }
+    out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+    return out.filter((t, i) => i === 0 || t[0] !== out[i - 1]![0] || t[1] !== out[i - 1]![1]);
   }
 
   /** What an import whose fragment couldn't be made says (import.failed), its error's code where it has one. */
@@ -610,7 +655,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
           if (now - told < PROGRESS_MS) return;
           told = now;
           s.emit({ type: 'importing', progress });
-        } }, failedImport);
+        } }, failedImport, st.anchors);
       if (cancelled()) return 'cancelled';
       // The run: each import given its fragment, or for this run the copy a stretch needs (optree-run.ts).
       const over = new Map<string, Fragment>();
@@ -641,6 +686,12 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       }
       st.names = result.names;
       const ran: WorkEvent = { type: 'ran' };
+      const rewrites = detailRewrites(host, tree);
+      if (rewrites.length) ran.rewrites = rewrites;
+      for (const { operation: op, runs } of leaves(tree.nodes)) {
+        const f = op.type === 'import' && runs ? st.fragments.latest(op.id) : undefined;
+        if (f) st.saidRan.set(op.id, { fragment: f, source: st.fragments.latestSource(op.id) });
+      }
       s.sayRaw(ran, [{ bytes: encodeBlob(result.outcomes), kind: 'outcomes' },
         { bytes: encodeBlob([...result.names.entries()].map(([op, m]) => [op, m.offset, m.limit])), kind: 'names' },
         { bytes: encodeBlob(notes), kind: 'notes' }], (hs) => {
@@ -792,7 +843,12 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
   async function save(host: WorkHost, request: SaveRequest, cancelled: () => boolean):
     Promise<{ outcome: Outcome; detail?: Json }> {
     const tree = host.shared.optree, comment = commentOf(tree);
-    const saved = await saveFile({ ...tree, records: recordsOf(host.shared.overrides) }, st.fragments, st.store,
+    // (The anchors of what the tree, the overrides and the selection name, so the text alone gives the names back.)
+    const withRecords = { ...tree, records: recordsOf(host.shared.overrides) };
+    const anchors = anchorsToSave(withRecords, [...host.shared.overrides.keys(), ...host.shared.selection],
+      st.fragments, st.anchors);
+    const toSave = withAnchors(withRecords, anchors);
+    const saved = await saveFile(toSave, st.fragments, st.store,
       { source: (h) => st.loaded?.source(h) ?? st.sources.get(h), ...(comment ? { comment } : {}) });
     const blobs: FileBlob[] = [...saved.blobs], notes: FileNote[] = [...saved.notes];
     if (st.tree && st.sceneBytes) blobs.push({ kind: 'scene', key: 'bar', bytes: st.sceneBytes });
@@ -824,6 +880,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         second: { blob: await put(container), name: request.name + BINARY_EXTENSION } };
     detail.notes = await host.blobs.put(encodeBlob(notes), 'notes');
     if (cancelled()) return { outcome: 'cancelled' };
+    st.anchors = anchors;
     host.say({ type: 'saved', ...(request.file !== undefined ? { file: request.file } : {}) });
     return { outcome: 'done', detail };
   }

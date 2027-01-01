@@ -7,10 +7,11 @@ import '../../cad-scene/test/host-modules.ts';
 import { identity, NO_MESH_JUDGE, RECORDS_VERSION, type Scene, setMeshJudge, sha256, type TessellatorInfo }
   from '@ncotb/cad-scene';
 import { readContainer, writeContainer } from '@ncotb/kerne-file';
+import { anchorsOf, type LedgerReport, type Outcome, parseOptree } from '@ncotb/kerne-optree';
 import { isRefused, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { cube } from '../../cad-brep/test/models.ts';
 import { decodeBlob } from '../src/blobs.ts';
-import { decodeWorkEvent } from '../src/client-events.ts';
+import { DecodeError, decodeWorkEvent } from '../src/client-events.ts';
 import { DEFAULT_EXPORT } from '../src/export-formats.ts';
 import { exportModel } from '../src/export-model.ts';
 import { buildOf } from '../src/pipeline.ts';
@@ -395,3 +396,114 @@ test('buildOf: the tessellator\'s name, version and mesh options (in any order),
   assert.equal(buildOf({ ...info, meshOptions: { a: 1, b: 2 } }), buildOf({ ...info, meshOptions: { b: 2, a: 1 } }));
   assert.ok((JSON.parse(b) as unknown[]).includes(RECORDS_VERSION));
 });
+
+/** A run's outcomes, as its `ran` names them. */
+const outcomesOf = (sv: ReturnType<typeof server>, evs: readonly WorkEvent[]) => {
+  const ran = evs.find((e) => e.type === 'ran')!;
+  return decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as Outcome[];
+};
+
+/** TET as another solid: its part named `u`, other bytes. */
+const TET_U = new TextEncoder().encode(new TextDecoder().decode(TET).replaceAll('solid t', 'solid u'));
+
+/**
+ * A server where a1 imported TET, then was made again from TET_U (its part renamed: every number lost, fresh ones
+ * given), and a2 renames what a1 made last (a1.3, the part u): the ledger of the second make, the names it left.
+ */
+async function remade(more: Parameters<typeof server>[7] = {}) {
+  const tet = TET.slice(), u = TET_U.slice();
+  const [ht, hu] = [await hex(tet), await hex(u)];
+  const sources = new Map([[ht, tet], [hu, u]]);
+  const sv = server(defaultSettings('medium'), {}, 0, undefined, false, sources, '1', more);
+  const line = `import a1 "t.stl" size=${tet.length} sha256=${ht}\n`;
+  await sv.send({ type: 'edit', edits: [{ op: 'insert', text: line }] });
+  return { sv, sources, u, hu };
+}
+
+test('an import made again: its ledger in its outcome, kept in its fragment\'s bytes', async () => {
+  const { sv, u, hu } = await remade();
+  const [changed] = await sv.send({ type: 'edit', edits: [{ op: 'change',
+    text: `import a1 "u.stl" size=${u.length} sha256=${hu}` }] });
+  assert.equal(changed!.outcome, 'done', JSON.stringify(changed!.detail));
+  const ledger = outcomesOf(sv, sv.said.get(changed!.work)!).find((o) => o.operation === 'a1')!.ledger!;
+  assert.deepEqual([ledger.carried, ledger.lost], [[], Int32Array.of(1, 2)]);
+  // Saved with its fragment: loaded, the same ledger said.
+  const [saved] = await sv.send({ type: 'save', request: { name: 'm', file: { name: 'm.kzip' } } });
+  const bytes = sv.blobs.kept.get((saved!.detail as { blob: string }).blob)!.bytes;
+  const other = server(defaultSettings('medium'), { 'm.kzip': bytes }, 0, undefined, false, new Map());
+  const [loaded] = await other.send({ type: 'load', file: { name: 'm.kzip' } });
+  assert.equal(loaded!.outcome, 'done', JSON.stringify(loaded!.detail));
+  const again = outcomesOf(other, other.said.get(loaded!.work)!).find((o) => o.operation === 'a1')!.ledger;
+  assert.deepEqual(again, ledger satisfies LedgerReport);
+});
+
+test('a text saved alone gives the names back: anchors written, matched by a load without the binary', async () => {
+  const { sv, sources, u, hu } = await remade();
+  await sv.send({ type: 'edit', edits: [{ op: 'change', text: `import a1 "u.stl" size=${u.length} sha256=${hu}` }] });
+  const [renamed] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: 'rename a2 a1.3 "renamed"\n' }] });
+  assert.deepEqual(outcomesOf(sv, sv.said.get(renamed!.work)!).map((o) => o.status), ['ran', 'ran']);
+  const [saved] = await sv.send({ type: 'save', request: { name: 'n', form: 'pair' } });
+  const d = saved!.detail as { blob: string };
+  const text = sv.blobs.kept.get(d.blob)!.bytes;
+  const anchors = anchorsOf(parseOptree(new TextDecoder().decode(text)).optree);
+  // The part a2 names (a1.3), by its name and by the source it came from, which the line names.
+  assert.deepEqual(anchors.map((a) => [a.names.map((r) => `${r.operation}.${r.number}`), a.at]),
+    [[['a1.3'], undefined]]);
+  assert.deepEqual(anchors[0]!.values.map(([k, v]) => [k, 'text' in v ? v.text : '']),
+    [['kind', 'part'], ['name', 'u'], ['format', 'stl'], ['entity', '0']]);
+  // Loaded alone: a1 made afresh (1 and 2 its fresh numbers), its part given 3 by the anchor: a2 runs.
+  const alone = server(defaultSettings('medium'), { 'n.kops': text }, 0, undefined, false, sources);
+  const [loaded] = await alone.send({ type: 'load', file: { name: 'n.kops' } });
+  assert.equal(loaded!.outcome, 'done', JSON.stringify(loaded!.detail));
+  const out = outcomesOf(alone, alone.said.get(loaded!.work)!);
+  assert.deepEqual(out.map((o) => o.status), ['ran', 'ran']);
+  assert.deepEqual(out[0]!.ledger!.carried, [{ tier: 'source', numbers: Int32Array.of(3) }]);
+  assert.deepEqual(out[1]!.references, [{ name: 'a1.3', status: 'resolved', tier: 'source' }]);
+  // Saved again: the anchor written again, the same.
+  const [resaved] = await alone.send({ type: 'save', request: { name: 'n', form: 'pair' } });
+  const text2 = alone.blobs.kept.get((resaved!.detail as { blob: string }).blob)!.bytes;
+  assert.deepEqual(anchorsOf(parseOptree(new TextDecoder().decode(text2)).optree), anchors);
+  // Without the anchor (the control): a1's part is 1, and a2's name never made.
+  const bare = new TextDecoder().decode(text).split('\n').filter((l) => !l.startsWith('anchor ')).join('\n');
+  const control = server(defaultSettings('medium'), { 'n.kops': new TextEncoder().encode(bare) }, 0, undefined, false,
+    sources);
+  const [l2] = await control.send({ type: 'load', file: { name: 'n.kops' } });
+  const out2 = outcomesOf(control, control.said.get(l2!.work)!);
+  assert.deepEqual(out2.map((o) => o.status), ['ran', 'failed']);
+  assert.deepEqual(out2[1]!.problem!.data, { operation: 'a2', name: 'a1.3', why: 'never' });
+});
+
+test('ran.rewrites: the matcher\'s pairs an override or the selection holds, in order, each once; a swap whole',
+  async () => {
+    let calls = 0;
+    const matchDetails = () => {
+      calls++;
+      return [['a1.9', 'faces/face#13', 'faces/face#20'], ['a1.9', 'faces/face#12', 'faces/face#13'],
+        ['a1.9', 'faces/face#12', 'faces/face#14'], ['a1.9', 'faces/face#5', 'faces/face#6'],
+        ['a1.9', 'faces/face#7', ''], ['a1.9', 'faces/face#15', 'faces/face#15'],
+        ['a1.8', 'faces/face#1', 'faces/face#2']] as [string, string, string][];
+    };
+    const { sv, u, hu } = await remade({ matchDetails });
+    assert.equal(calls, 0);
+    await sv.send({ type: 'select', mode: 'set', paths: ['a1.9/faces/face#12', 'a1.9/faces/face#7',
+      'a1.9/faces/face#15', 'a1.9', 'x/y'] });
+    await sv.send({ type: 'appearance', changes: [['a1.9/faces/face#13', { hidden: true }]] });
+    const [changed] = await sv.send({ type: 'edit', edits: [{ op: 'change',
+      text: `import a1 "u.stl" size=${u.length} sha256=${hu}` }] });
+    const ran = sv.said.get(changed!.work)!.find((e) => e.type === 'ran')!;
+    assert.deepEqual(ran.rewrites, [['a1.9', 'faces/face#12', 'faces/face#13'],
+      ['a1.9', 'faces/face#13', 'faces/face#20']]);
+    assert.equal(calls, 1);
+    // Decoded for a client as said.
+    const fetch = async (h: string) => sv.blobs.kept.get(h)!.bytes.slice();
+    const decoded = await decodeWorkEvent(ran, fetch) as { rewrites?: unknown };
+    assert.deepEqual(decoded.rewrites, ran.rewrites);
+    for (const bad of [[['a1.9', 'faces/face#1']], [['a1.9', 'x', 3]], 'no']) {
+      await assert.rejects(decodeWorkEvent({ ...ran, rewrites: bad as never }, fetch),
+        (e: unknown) => e instanceof DecodeError && e.code === 'field' && e.field === 'rewrites');
+    }
+    // A run that made nothing again: no rewrites, the matcher not asked.
+    const [again] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: 'component a5 "c"\n' }] });
+    assert.equal('rewrites' in sv.said.get(again!.work)!.find((e) => e.type === 'ran')!, false);
+    assert.equal(calls, 1);
+  });

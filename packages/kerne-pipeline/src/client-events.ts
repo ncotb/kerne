@@ -72,6 +72,11 @@ export interface RanEvent {
   names: Names;
   /** What opening the imports' sources noted (kept sources missing or changed). */
   notes: FileNote[];
+  /**
+   * The details an import made again from other bytes moved, where an override or the selection holds them: a
+   * part's stable name, the detail before, after; by part then before, each once. Absent where none.
+   */
+  rewrites?: [part: string, before: string, after: string][];
 }
 
 /** A load's text, as the file has it: the optree and its records. */
@@ -229,7 +234,13 @@ export async function decodeWorkEvent(ev: WorkEvent, fetch: FetchBlob): Promise<
       const [outcomes, names, notes] = await Promise.all([blob('outcomes'), blob('names'), blob('notes')]);
       if (!Array.isArray(outcomes)) throw new DecodeError('field', ev.type, 'outcomes', 'ran\'s outcomes are no list');
       if (!Array.isArray(notes)) throw new DecodeError('field', ev.type, 'notes', 'ran\'s notes are no list');
-      return { type: 'ran', outcomes: outcomes as Outcome[], names: namesOf(names), notes: notes as FileNote[] };
+      const rw = ev.rewrites;
+      if (rw !== undefined && !(Array.isArray(rw) && rw.every((t) => Array.isArray(t) && t.length === 3
+        && t.every((x) => typeof x === 'string')))) {
+        throw new DecodeError('field', ev.type, 'rewrites', 'ran\'s rewrites are no list of three strings each');
+      }
+      return { type: 'ran', outcomes: outcomes as Outcome[], names: namesOf(names), notes: notes as FileNote[],
+        ...(rw !== undefined ? { rewrites: rw as [string, string, string][] } : {}) };
     }
     case 'tree':
       if (typeof ev.text !== 'string') throw new DecodeError('field', ev.type, 'text', 'tree says no text');
