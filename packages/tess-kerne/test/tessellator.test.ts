@@ -23,7 +23,7 @@ import { AREA_ORACLE } from '../../cad-scene/test/host-modules.ts';
 import { type BrepData, BrepBuilder, BrepFormatError, brepToJson, curveEvaluator, decode, openBrep }
   from '../../cad-brep/src/index.ts';
 import { type KerneFactory, type KerneInitOptions, KerneTessellator, INSERTED_KINDS,
-  progressReporter, STRETCH_BUDGET, VERSION } from '../src/index.ts';
+  progressReporter, STAGES, STRETCH_BUDGET, VERSION } from '../src/index.ts';
 import { failedCauses, failedKinds, keptDefects } from '../src/causes.ts';
 import { Geometry } from '../../cad-geom/src/index.ts';
 import { ANALYSES, MODELS as TESS_MODELS, affineFeetOff, albatrosCollinearSide, bentApex, bsplineApexHole,
@@ -673,6 +673,42 @@ test('init({countRounds}): the part\'s split rounds in result.kerne (none on a c
   const fine = await rounds(true, 'spheres', 0.001);
   assert.ok(fine! >= 1 && fine! <= 24, String(fine));
   assert.equal(await rounds(false, 'spheres', 0.001), undefined);
+});
+
+test('init({countStages}): the part\'s meshing by stage in result.kerne, every STAGES name in order (on a cube, the '
+  + 'part\'s one-time stages once each, every face meshed and bounded, no round remeshing; on spheres meshed fine, '
+  + 'a remeshing per round; meshOnce holding its boundary and mesh2, the rounds their split and remesh); the same '
+  + 'mesh; nothing without it', { skip }, async () => {
+  const run = async (countStages: boolean, name: keyof typeof MODELS, linearDeflection: number) => {
+    const t = new KerneTessellator();
+    await t.init({ countStages, countRounds: true });
+    return t.tessellate({ ...req(name), linearDeflection });
+  };
+  const by = (r: TessellationResult) => Object.fromEntries((r.kerne!.stages ?? []).map((x) => [x.stage, x]));
+  const cube = await run(true, 'cube', 0.1);
+  assert.deepEqual(cube.kerne!.stages!.map((x) => x.stage), [...STAGES]);
+  const c = by(cube);
+  for (const k of ['surfaces', 'firstEdges', 'criteria', 'respace', 'poles', 'creases', 'firstMeshing', 'retries',
+    'after', 'checks'])
+    assert.equal(c[k]!.calls, 1, k);
+  assert.equal(c.remesh!.calls, 0);
+  assert.ok(c.meshOnce!.calls >= 6 && c.boundary!.calls === c.meshOnce!.calls && c.mesh2!.calls === c.meshOnce!.calls,
+    JSON.stringify([c.meshOnce, c.boundary, c.mesh2]));
+  assert.ok(c.meshOnce!.triangles >= cube.indices.length / 3 && c.mesh2!.triangles >= cube.indices.length / 3,
+    JSON.stringify([c.meshOnce, c.mesh2, cube.indices.length / 3]));
+  for (const x of cube.kerne!.stages!) assert.ok(x.ms >= 0 && Number.isFinite(x.ms), JSON.stringify(x));
+  const fine = await run(true, 'spheres', 0.001);
+  const f = by(fine);
+  assert.ok(fine.kerne!.rounds! >= 1, String(fine.kerne!.rounds));
+  assert.equal(f.remesh!.calls, fine.kerne!.rounds);
+  assert.ok(f.split!.calls >= f.remesh!.calls && f.meshOnce!.calls > f.firstMeshing!.calls,
+    JSON.stringify([f.split, f.remesh, f.meshOnce]));
+  // (Inclusive: the time inside a stage's own stages within its own, to the clock's rounding.)
+  assert.ok(f.boundary!.ms + f.mesh2!.ms <= f.meshOnce!.ms + 1e-3, JSON.stringify([f.boundary, f.mesh2, f.meshOnce]));
+  assert.ok(f.split!.ms + f.remesh!.ms <= f.rounds!.ms + 1e-3, JSON.stringify([f.split, f.remesh, f.rounds]));
+  const plain = await run(false, 'spheres', 0.001);
+  assert.equal(plain.kerne!.stages, undefined);
+  assert.deepEqual([plain.positions, plain.indices], [fine.positions, fine.indices]);
 });
 
 test('init({listPoles}): every face\'s poles as its closed surface has them in result.kerne, 5 numbers each, in the '
@@ -2128,10 +2164,11 @@ test('memoryBudget: sphereGrid under a budget it passes has later faces\' caps l
   // name, the counts or the budget; one given as undefined not given; a value not a scalar a caller's bug.)
   await u.init({ stepOverTangles: false, collapseNeedles: false, develop: false, minAngle: 0.1, failCapped: undefined,
     countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true,
-    memoryBudget: budget, version: 'x' });
+    countStages: true, memoryBudget: budget, version: 'x' });
   assert.deepEqual(Object.entries(u.info.meshOptions ?? {}),
     [['collapseNeedles', false], ['develop', false], ['minAngle', 0.1], ['stepOverTangles', false]]);
-  await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true });
+  await u.init({ countInsertions: true, countAngles: true, countRounds: true, listPoles: true, countExpected: true,
+    countStages: true });
   assert.equal('meshOptions' in u.info, false);
   await assert.rejects(u.init({ capFloor: [1] as unknown as number }),
     backendError('badOption', (e) => e.option === 'capFloor'));

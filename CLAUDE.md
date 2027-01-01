@@ -101,6 +101,7 @@ Real models reach tens of millions of triangles in one part. Code must keep work
 - The same input gives the same bytes (uuids, zip dates, ordering).
 - Iteration over containers keyed by pointers (unordered_map, or map and set ordered by address) follows the heap's layout, which depends on what ran before in the same module: never let that order reach a sum, a choice or the output (kerne-smlib's faces were once summed so, and differed in their last bits run alone and after other parts).
 - Options that measure time (timings in results) are off by default, so results stay deterministic.
+- The exception: healing's and meshing's work times kept on a scene (`Part.work`'s spans, `Brep.healMs`) are always recorded, in memory only: they depend on the host, may be absent, and are never written to kerne's own file format, so a scene saved and a file imported twice compare equal without them (determinism tests leave them out).
 
 ### How the user wants work done
 

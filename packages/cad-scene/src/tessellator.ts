@@ -543,6 +543,11 @@ export interface KerneStats {
   poles?: number[];
   /** With countExpected: each meshed face's id, its expected triangles and its triangles meshed, 3 numbers each. */
   expected?: number[];
+  /**
+   * With countStages: the part's meshing by stage (tess-kerne's STAGES, in that order, each inclusive): its calls,
+   * milliseconds of wall time and triangles made.
+   */
+  stages?: { stage: string; calls: number; ms: number; triangles: number }[];
 }
 
 /** One part's mesh, with what was asked besides it and what went wrong. */

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -400,6 +401,29 @@ struct PartMesher::Impl {
   std::map<std::pair<int, int>, double> lastRuns;
   /** Faces meshed again by balanceArea, over its passes. */
   int areaBalanced = 0, areaUndone = 0;
+  /** PartOptions::countStages: each stage's calls, time and triangles. */
+  StageCounts stageCounts;
+  /**
+   * One run of a stage, counted from its making to its end (PartOptions::countStages; nothing read without it), and
+   * `triangles` added to the stage's.
+   */
+  struct Timed {
+    Impl& I;
+    const int s;
+    std::chrono::steady_clock::time_point t0;
+    uint64_t triangles = 0;
+    Timed(Impl& impl, Stage stage) : I(impl), s(static_cast<int>(stage)) {
+      if (I.o.countStages) t0 = std::chrono::steady_clock::now();
+    }
+    ~Timed() {
+      if (!I.o.countStages) return;
+      I.stageCounts.calls[s]++;
+      I.stageCounts.ms[s] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      I.stageCounts.triangles[s] += triangles;
+    }
+    Timed(const Timed&) = delete;
+    Timed& operator=(const Timed&) = delete;
+  };
   /** The progress of the pass under way (PartOptions::progress). */
   PartProgress at;
   void report(const PartProgress& p) const {
@@ -3224,6 +3248,11 @@ struct PartMesher::Impl {
   }
 
   void meshOnce(int f) {
+    Timed timed(*this, Stage::meshOnce);
+    meshOnceTimed(f);
+    timed.triangles = faces[f].triangles.size() / 3;
+  }
+  void meshOnceTimed(int f) {
     at.row = f;
     if (o.progress) o.progress(at);
     for (int g = 0; g < static_cast<int>(faces.size()); g++)
@@ -3245,7 +3274,10 @@ struct PartMesher::Impl {
       out.cause = criteriaWhy[f], out.code = criteriaCode[f];
       return;
     }
+    std::optional<Timed> boundaryTimed;
+    boundaryTimed.emplace(*this, Stage::boundary);
     FaceBoundary fb = em->face(f);
+    boundaryTimed.reset();
     if (fb.status != Status::ok && fb.status != Status::singular) {
       out.status = fb.status;
       out.cause = fb.cause, out.code = fb.code;
@@ -3559,7 +3591,7 @@ struct PartMesher::Impl {
     // (PartOptions::develop: the domain mapped to its developed plane, the result mapped back, the domain's points
     // exactly as given, the splits it wants at their fraction.)
     const Development developed = o.develop && !d.points.empty() ? developedMap(f, d) : Development{};
-    auto mesh2In = [&](const Domain2& dd) {
+    auto mesh2Developed = [&](const Domain2& dd) {
       if (!developed.active()) return detailed ? mesh2Detailed(dd, *field, mo, &detail) : mesh2(dd, *field, mo);
       Development dev = developed;
       DevelopedField devField(*field, dev);
@@ -3575,6 +3607,12 @@ struct PartMesher::Impl {
         const Vec2 A = dd.points[w.a], B = dd.points[w.b];
         w.point = {A.x + w.fraction * (B.x - A.x), A.y + w.fraction * (B.y - A.y)};
       }
+      return r;
+    };
+    auto mesh2In = [&](const Domain2& dd) {
+      Timed timed(*this, Stage::mesh2);
+      Mesh2 r = mesh2Developed(dd);
+      timed.triangles = r.triangles.size() / 3;
       return r;
     };
     // (A curl's two loops, each meshed on its own, put together: the domain's points, then each's Steiner points; its
@@ -4175,6 +4213,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   I.creases.assign(nf, {}), I.creaseSplits.assign(nf, {});
   const cadgeom::Tolerances tols(m);
   I.floor = refinementFloor(tols.part(), I.o.d.linear);
+  std::optional<Impl::Timed> stage;
+  stage.emplace(I, Stage::surfaces);
   for (int f = 0; f < nf; f++) {
     Status st;
     // (A face with no loops too: its surface's natural extent, where it has one, edges.h.)
@@ -4187,7 +4227,9 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   {
     EdgeOptions eo = I.edgeOptions();
     eo.progress = I.edgeProgress(PartProgress::edges);
+    stage.emplace(I, Stage::firstEdges);
     I.em = std::make_unique<EdgeMesh>(m, eo);
+    stage.emplace(I, Stage::criteria);
     EdgeMesh& first = *I.em;
     for (int f = 0; f < nf; f++) {
       I.report({PartProgress::criteria, f, 0, f, nf});
@@ -4255,7 +4297,9 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (I.criteria[f]) spacing[f] = I.criteria[f]->edgeSpacing() * I.o.edgeSpacingScale;
     }
   }
+  stage.emplace(I, Stage::respace);
   I.em->respace(spacing);
+  stage.emplace(I, Stage::poles);
   // The poles' rings: each face's, one reach per pole across faces, cut into the edges through them once for all.
   {
     std::vector<const Surface*> sp(nf, nullptr);
@@ -4276,20 +4320,26 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
           if (seen.insert({c.edge, c.approach, c.crossing}).second) cuts.push_back(c);
     if (!cuts.empty()) I.em->cutRings(cuts);
   }
+  stage.emplace(I, Stage::creases);
   if (I.o.creases) I.findFaceCreases();
+  stage.emplace(I, Stage::firstMeshing);
   I.at = {PartProgress::meshing, 0, 0, 0, nf};
   for (int f = 0; f < nf; f++, I.at.facesDone++) {
     I.meshFace(f);
     if (!I.o.expectedOnly) I.capCheck(f);
   }
+  stage.reset();
   // (PartOptions::expectedOnly: no triangles to check, retry or split; each face's first meshing's count is all.)
   if (I.o.expectedOnly) return;
   // (PartOptions::retryStretch: faces ok but far over their patches meshed again at the capped stretch, now and once
   // more after the rounds.)
+  stage.emplace(I, Stage::retries);
   for (int f = 0; f < nf; f++)
     if (I.toRetry(f)) I.retryFace(f), I.capCheck(f);
+  stage.reset();
   I.rounds = 0;
   auto runRounds = [&](int upTo) {
+  const Impl::Timed timedRounds(I, Stage::rounds);
   I.lastRuns.clear();  // (a chain is runs in consecutive rounds of one call: a retry's first round has no last)
   for (; I.rounds < upTo; I.rounds++) {
     // Every face's wanted splits, each span once (the first face's fraction).
@@ -4317,6 +4367,8 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
     // same. None changed (and no crease split): the rounds end.
     std::map<int, size_t> before;
     for (const SplitRequest& r : requests) before.emplace(r.edge, I.em->edge(r.edge).t.size());
+    std::optional<Impl::Timed> in;
+    in.emplace(I, Stage::split);
     const std::vector<std::pair<Vec3, double>> shrinks = I.ringShrinks(tols.part());
     if (!requests.empty()) I.em->split(requests);
     std::set<int> touched;
@@ -4324,6 +4376,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
       if (I.em->edge(e).t.size() != n) touched.insert(e);
     const std::vector<Impl::RingShrink> shrunk = I.shrinkRings(shrinks, tols.part(), touched);
     if (touched.empty() && creased.empty()) break;
+    in.emplace(I, Stage::remesh);
     std::vector<int> redo;
     for (int f = 0; f < nf; f++) {
       bool again = creased.count(f) > 0;
@@ -4345,6 +4398,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   }
   };
   runRounds(I.o.maxSplitRounds);
+  stage.emplace(I, Stage::after);
   // A face still refused for its boundary crossing itself in (u, v), where uses of it were fitted near their feet with
   // their curve off the surface past the tight tolerance: those fitted again at their edges' tolerance
   // (EdgeMesh::loosen), their p-curves smoother, the face meshed again, the rounds once more (on a narrow face the near
@@ -4382,6 +4436,7 @@ PartMesher::PartMesher(const Model& model, const PartOptions& options) : impl_(n
   if (I.o.collapseNeedles)
     for (int f = 0; f < nf; f++)
       if (I.faces[f].status == Status::ok && !I.isFrozen(f)) I.collapseNeedles(f);
+  stage.emplace(I, Stage::checks);
   I.failCapped();
   I.checkDeviation();
   I.measureFaces();
@@ -4436,5 +4491,6 @@ void PartMesher::boundaryKeys(int f, std::vector<uint64_t>& keys) const {
   }
 }
 size_t PartMesher::verdictPeak() const { return impl_->memoPeak; }
+const StageCounts& PartMesher::stages() const { return impl_->stageCounts; }
 
 } // namespace tesskerne

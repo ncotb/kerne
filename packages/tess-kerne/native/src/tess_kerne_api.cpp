@@ -132,6 +132,8 @@ thread_local bool listPoles = false;
 thread_local bool giveProjections = false;
 // PartOptions::countExpected for the next calls.
 thread_local bool countExpected = false;
+// PartOptions::countStages for the next calls.
+thread_local bool countStages = false;
 // PartOptions::failCapped and failTurnedOver for the next calls.
 thread_local bool failCapped = true, failTurnedOver = true;
 // PartOptions::keepDefects for the next calls.
@@ -243,6 +245,7 @@ PartOptions partOptions(const Model& m, double linear, double angular, double& p
   opts.countInsertions = countInsertions;
   opts.countAngles = countAngles;
   opts.countExpected = countExpected;
+  opts.countStages = countStages;
   opts.failCapped = failCapped;
   opts.failTurnedOver = failTurnedOver;
   opts.keepDefects = keepDefects;
@@ -275,7 +278,7 @@ std::string ids(const std::vector<uint32_t>& v) {
 extern "C" {
 
 /** The API's version (src/index.ts's API_VERSION). */
-int tc_api_version() { return 40; }
+int tc_api_version() { return 41; }
 
 /** Whether the next calls project uses without p-curves (PartOptions::projectMissingPcurves; default 1). */
 void tc_set_project(int on) { project = on != 0; }
@@ -375,6 +378,11 @@ void tc_set_give_projections(int on) { giveProjections = on != 0; }
  * (PartOptions::countExpected) in the diagnostics ("expected"; default 0).
  */
 void tc_set_count_expected(int on) { countExpected = on != 0; }
+/**
+ * Whether the next calls time and count their meshing by stage (PartOptions::countStages) in the diagnostics
+ * ("stages"; default 0).
+ */
+void tc_set_count_stages(int on) { countStages = on != 0; }
 
 /**
  * Whether the next calls fail a face whose refinement reached its point cap (PartOptions::failCapped), and one with
@@ -596,6 +604,17 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
       expected += b;
     }
   expected += "]";
+  // (With tc_set_count_stages: each Stage's calls, milliseconds and triangles, 3 numbers each, in Stage's order.)
+  std::string stages = "[";
+  if (countStages)
+    for (int k = 0; k < static_cast<int>(Stage::count); k++) {
+      const StageCounts& sc = pm.stages();
+      char b[96];
+      std::snprintf(b, sizeof b, "%s%llu,%.6g,%llu", k ? "," : "", static_cast<unsigned long long>(sc.calls[k]),
+        sc.ms[k], static_cast<unsigned long long>(sc.triangles[k]));
+      stages += b;
+    }
+  stages += "]";
   // (The output's buffers at their sizes at once: grown by doubling they'd briefly need half again what they hold,
   // beside every face's mesh.)
   {
@@ -935,6 +954,7 @@ static int tessellatePart(const uint8_t* data, int size, double linear, double a
     ",\"poleSlivers\":" + std::to_string(poleSlivers) + ",\"curvesLeftOut\":" + ids(curvesLeftOut) +
     ",\"curvesUnconverged\":" + ids(curvesUnconverged) + (listPoles ? ",\"poles\":" + poles : std::string()) +
     (countExpected ? ",\"expected\":" + expected : std::string()) +
+    (countStages ? ",\"stages\":" + stages : std::string()) +
     (opts.d.maxEdge > 0 ? ",\"maxEdge\":[" + num(opts.d.maxEdge) + "," + num(partLength) + "]" : std::string()) + "}";
   return 0;
 }
@@ -1097,6 +1117,8 @@ const uint32_t* tc_point_ids() { return result.pointIds.data(); }
  * cad-geom's Singularity::kind, x, y, z], absolute), "expected" (with
  * tc_set_count_expected, each face's [face id, triangles its size metric expects: FaceMesh::expectedTriangles,
  * triangles meshed], for every face its mesher meshed, 0 meshed where it failed after: at its point cap, say),
+ * "stages" (with tc_set_count_stages, each tesskerne::Stage's [calls, milliseconds, triangles] in its order, flat:
+ * PartMesher::stages),
  * "overPatch" (record only: the faces given whose mesh is over its patch by at least kOverPatch, 3 numbers each
  * [face id, FaceMesh::patchRatio, triangles]), "curvesLeftOut"
  * (the loose curves not given, or a composite's segments not: not made, unbounded, an edge not sampled) and

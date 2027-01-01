@@ -1,13 +1,13 @@
-// The faces ours fails, again: the parts a rows file lists (failure_rows.ts, written by coverage_corpus.ts's
-// FAILURES) meshed by tess-kerne alone, so a change to the mesher or healing is judged on the corpus's failures in
-// minutes, not the coverage's hours. Each file imported with healing off and only its listed parts healed (cad-heal's
-// default fixes, step-import's healImported with heal.parts: healing is per part, so this is the coverage's HEAL=1),
-// then each listed part meshed under the rendering target at the medium profile with ours's CPU limit, as the
-// coverage meshes it. Per listed face, its cause in the list and now: meshed, failing with the same cause (cause keys
-// as failure_rows.ts's causeKey makes them), failing with another, or not in the model (healing gave it another id);
-// the goal faces (ours fails them, OCCT or SMLib meshes them, not beyond repair) and how many are left; every face of
-// a listed part that isn't listed (so ours meshed it in the list's run) and fails now, a regression; and the listed
-// parts their file no longer has.
+// The faces ours fails, again: the parts a rows file lists (failure_rows.ts, written by coverage_corpus.ts's FAILURES)
+// meshed by tess-kerne alone, so a change to the mesher or healing is judged on the corpus's failures in minutes, not
+// the coverage's hours. Each file imported with healing off and only its listed parts healed (cad-heal's default fixes,
+// step-import's healImported with heal.parts: healing is per part, so this is the coverage's HEAL=1), then each listed
+// part meshed under the rendering target at the medium profile with ours's CPU limit, by tessellateScene's request
+// (cad-scene's partRequest), as the coverage meshes it. Per listed face, its cause in the list and now: meshed, failing
+// with the same cause (cause keys as failure_rows.ts's causeKey makes them), failing with another, or not in the model
+// (healing gave it another id); the goal faces (ours fails them, OCCT or SMLib meshes them, not beyond repair) and how
+// many are left; every face of a listed part that isn't listed (so ours meshed it in the list's run) and fails now, a
+// regression; and the listed parts their file no longer has.
 // Usage: node corpus_checks/kerne_failures.ts [rows file, default corpus_checks/coverage_heal_failures.tsv]
 //   HEAL=0        the listed parts meshed as imported (as the coverage without HEAL=1)
 //   WORKERS=<n>   ours's workers (default 4)
@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { coded, MESH_PROFILES, type Part, type TessellationRequest, type TessellationResult,
+import { coded, MESH_PROFILES, type Part, partRequest, type TessellationResult,
   TARGETS } from '../packages/cad-scene/src/index.ts';
 import { decode } from '../packages/cad-brep/src/index.ts';
 import { healImported, importStep } from '../packages/step-import/src/index.ts';
@@ -244,10 +244,8 @@ async function main(argv: readonly string[]): Promise<void> {
     if (HEAL) await healImported(scene, { heal: { heal: true, parts: found.map((id) => index.get(id)!) } });
     const results = await Promise.all(found.map(async (id) => {
       const p = scene.parts[index.get(id)!]!;
-      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-        ...(p.brep!.analysis ? { analysis: new Uint8Array(p.brep!.analysis.buffer) } : {}),
-        origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
+      // (tessellateScene's request under rendering at the medium profile, the analysis with it: partRequest.)
+      const req = partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: 'medium' });
       const r = await pool.tessellate(req).catch((e: Error) => e);
       return { id, p, r, times: r instanceof Error ? undefined : pool.pool.timesOf(r) };
     }));

@@ -1,6 +1,9 @@
 // Coverage: every face of every B-rep part through our own tessellator (tess-kerne), with OCCT (its native route) and
-// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE). Nothing is skipped
-// for a reference failing: the parts and faces where OCCT or SMLib fail are where ours must succeed without one.
+// SMLib run beside it as references, each in a kerne-workers pool at the medium profile (PROFILE), ours's request the
+// one tessellateScene sends under the rendering target (cad-scene's partRequest: its smallest angle, meshing limits,
+// deflection floor, measures and records), so what's counted is what users get; the references' the same without
+// measures and records, which only cost (referenceRequest). Nothing is skipped for a reference failing: the parts and
+// faces where OCCT or SMLib fail are where ours must succeed without one.
 //   - each backend's status per part: ok, partial (some faces without triangles), no triangles, error (thrown),
 //     timeout, crash;
 //   - every face of every model accounted for once: meshed by ours, or failed by ours with its cause (our part's
@@ -11,6 +14,9 @@
 //     failure;
 //   - the faces ours meshes kept with a defect (tess-kerne's keepDefects: turned, past d, capped), counted, and by
 //     defect, among the meshed;
+//   - the faces ours says are bounded by holes only (its kerne.holesOnly diagnostic's data: meshed over their
+//     surface's natural bounds), counted and listed with whether ours meshed them and, under HEAL, whether the fallback
+//     is asked for them;
 //   - every part and face ours doesn't mesh listed in full at the end, per list (the coverage's record).
 // The references are the raw backends, as smlib_occt.ts runs them: no fallback, join or fill; SMLib given ours's
 // expected counts (corpus.ts's withExpected), so its memory budget applies as behind the fallback.
@@ -27,7 +33,8 @@
 //                three entries: must be ours failed with the planted status), beyond (our first meshed face emptied and
 //                named with a cause beyond repair: must be counted beyond repair, not failed), alone (our result
 //                replaced by a timeout at CPU_MS under load: set aside, run again alone, and tallied by that result,
-//                which mustn't be over the limit; parts without faces not planted)
+//                which mustn't be over the limit; parts without faces not planted), holes (ours's result given a
+//                kerne.holesOnly naming its first meshed face: must be counted bounded by holes only, meshed)
 //   SURVEY=1     the mesh survey too (shape_survey.ts), over the faces all three backends mesh: each backend's
 //                triangles by smallest angle and aspect in 3D (quantiles, and faces by their worst), its triangles per
 //                face against SMLib's, each face's worst deviation from its surface sampled at its largest triangles'
@@ -42,7 +49,17 @@
 //                planted face, which must show as its worst angle under 0.1 degrees, deviation past 1.5 x (3 x less
 //                what the face itself strays) and the tilted triangle judged past 30 degrees
 //   HEAL=1       each file's parts healed at import (cad-heal's default fixes, step-import's ImportOptions.heal)
-//                before any backend meshes them, as the viewer's Heal B-reps does; the alone reruns too
+//                before any backend meshes them, as the viewer's Heal B-reps does; the alone reruns too. And it
+//                counts ours's faces the fallback is asked for: each part ours
+//                meshes is triaged as cad-scene's FallbackTessellator triages its primary's result (triagePart on the
+//                records, at the request's deflections, with ours's reported counts); each face ours meshes that
+//                wantsFallback sends to the fallback under the rendering target is counted, by criterion in error or
+//                warn (a face under each it has), and listed with its criteria's values and limits and any defect ours
+//                kept it with; with PLANT=asked, ours's record of the first meshed face given a distance a million mm
+//                off its surface, which must be counted asked by crit-distance
+//   ASKED=<file> with HEAL=1, a row per face the fallback is asked for written to <file> (relative to the
+//                repository's root): its file, part, face id, surface kind, its criteria past the target (each
+//                criterion:class:value:limit), ours's kept defect
 //   HEAL_OFF=<fixes> with HEAL=1, these fixes off (comma-separated, cad-heal's names): a case they would repair
 //                kept as it is
 //   DENSITY=<prefix> with SURVEY, a line per face all three mesh into <prefix>.<pid>.tsv (one file per process, for
@@ -84,8 +101,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { coded, MESH_PROFILES, type Part, PoolError, TARGETS,
-  TessellationError } from '../packages/cad-scene/src/index.ts';
+import { CHECK, coded, CRITERIA, type FaceClasses, hasCode, MESH_PROFILES, type Part, partRequest, PoolError, TARGETS,
+  TessellationError, triagePart, wantsFallback } from '../packages/cad-scene/src/index.ts';
+import { reportedCounts, triageRequestOf } from '../packages/cad-scene/src/triage.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
 import { HEAL_FIXES, type HealFix } from '../packages/cad-heal/src/index.ts';
@@ -112,13 +130,17 @@ export const logs: CheckLogs = {
   coverage_corpus: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
     env: { IDLE_MS: '0' } },
   coverage_corpus_heal: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
-    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv', IDLE_MS: '0' } },
+    env: { HEAL: '1', FAILURES: 'corpus_checks/coverage_heal_failures.tsv',
+      ASKED: 'corpus_checks/coverage_heal_asked.tsv', IDLE_MS: '0' } },
+  coverage_corpus_heal_coarse: { args: ['test_corpus/third_party.txt,test_corpus/demos.txt', '1000'],
+    env: { HEAL: '1', PROFILE: 'coarse', FAILURES: 'corpus_checks/coverage_heal_coarse_failures.tsv',
+      ASKED: 'corpus_checks/coverage_heal_coarse_asked.tsv', IDLE_MS: '0' } },
 };
 /** The run's environment with the chosen log's: read here at the top, before main's logDefaults sets it. */
 const ENV = logEnv(import.meta.filename, logs);
 
 const EXAMPLES = 4;
-const PROFILE = (process.env.PROFILE ?? 'medium') as keyof typeof MESH_PROFILES;
+const PROFILE = (ENV('PROFILE') ?? 'medium') as keyof typeof MESH_PROFILES;
 if (!MESH_PROFILES[PROFILE]) throw new Error(`PROFILE=${PROFILE}: one of ${Object.keys(MESH_PROFILES).join(', ')}`);
 const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES[PROFILE];
 const DENSITY = process.env.DENSITY ?? '';
@@ -128,7 +150,7 @@ const PLANT = process.env.PLANT ?? '';
 /** Whether a part over CPU_MS under load is tallied by its run alone at the end (the default), not as over. */
 const ALONE = process.env.ALONE !== '0';
 const PLANTS = ['fail', 'part', 'occt', 'smlib', 'cause', 'beyond', 'survey', 'insertions', 'alone', 'dropped',
-  'swapped'];
+  'swapped', 'asked', 'holes'];
 /** The plants in FAILURES's rows as written, seen by their check against the tallies. */
 const ROW_PLANTS = ['dropped', 'swapped'];
 /** FAILURES as given (a log's relative to the repository's root, so the log doesn't name the checkout). */
@@ -138,6 +160,10 @@ if (ROW_PLANTS.includes(process.env.PLANT ?? '') && !FAILURES) throw new Error('
 const SURVEY = process.env.SURVEY === '1';
 const HEAL = ENV('HEAL') === '1';
 const HEAL_OFF = (ENV('HEAL_OFF') ?? '').split(',').filter((x) => x);
+/** ASKED as given (relative to the repository's root, as FAILURES). */
+const ASKED = ENV('ASKED') ?? '';
+const ASKED_PATH = ASKED && path.resolve(repoDir, ASKED);
+if ((ASKED || PLANT === 'asked') && !HEAL) throw new Error('ASKED= and PLANT=asked: HEAL=1');
 for (const f of HEAL_OFF) {
   if (!(HEAL_FIXES as readonly string[]).includes(f)) throw new Error(`HEAL_OFF: no fix named ${f}`);
 }
@@ -146,9 +172,16 @@ const IMPORT = { heal: { heal: HEAL, ...HEAL_OFF.length
   ? { fixes: Object.fromEntries(HEAL_OFF.map((f) => [f, false])) as Partial<Record<HealFix, boolean>> } : {} } };
 /** A file imported as the run asks (both the run's and the alone reruns' imports). */
 const imported = (f: string) => importStep(readStep(f), IMPORT);
-/** A healed part's analysis for its request, as tessellateScene passes it (none for a part as imported). */
-const analysisOf = (p: { brep?: { analysis?: { buffer: ArrayBufferLike } } }) =>
-  (p.brep?.analysis ? { analysis: new Uint8Array(p.brep.analysis.buffer) } : {});
+/** A part's request, ours's: tessellateScene's under the rendering target at PROFILE (partRequest), as users get. */
+const requestOf = (p: Part): TessellationRequest =>
+  partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: PROFILE });
+/**
+ * The references' request: ours's without measures and records, which the check never reads from them (it counts them
+ * raw) and which cost the mesh judge's sampling of every face of their results; the users' deflections, smallest angle,
+ * meshing limits and edges kept.
+ */
+export const referenceRequest = (req: TessellationRequest): TessellationRequest =>
+  ({ ...req, measures: false, records: false });
 const INSERTIONS = process.env.INSERTIONS === '1';
 const ROUNDS = process.env.ROUNDS ?? '';
 /** Ours's build, and its init options in the run's pool (the counts only there, not in the alone reruns). */
@@ -295,6 +328,29 @@ function plant(o: Record<Backend, TessellationResult | Error>, faces: number):
     return { expect: BEYOND, face: id };
   }
   if (PLANT === 'survey') return plantSurvey(o);
+  if (PLANT === 'asked') {
+    // Ours's record of its first meshed face says it lies a million mm off its surface, measured.
+    const r = o.kerne;
+    if (r instanceof Error || !r.records) return undefined;
+    const f = r.faces.find((y) => y.entityId !== null && y.count > 0);
+    const k = f ? r.records.entityId.indexOf(f.entityId!) : -1;
+    if (k < 0) return undefined;
+    const deflection = Float64Array.from(r.records.maxSurfaceDeflectionMillimeters);
+    const check = Uint8Array.from(r.records.deflectionCheck);
+    deflection[k] = 1e6;
+    check[k] = CHECK.measured;
+    o.kerne = { ...r, records: { ...r.records, maxSurfaceDeflectionMillimeters: deflection, deflectionCheck: check } };
+    return { expect: 'asked by crit-distance', face: f!.entityId! };
+  }
+  if (PLANT === 'holes') {
+    // Ours's result says its first meshed face is bounded by holes only.
+    const r = o.kerne;
+    if (r instanceof Error) return undefined;
+    const f = r.faces.find((y) => y.entityId !== null && y.count > 0);
+    if (!f) return undefined;
+    o.kerne = { ...r, diagnostics: [...r.diagnostics, coded('warning', 'kerne.holesOnly', { faces: [f.entityId!] })] };
+    return { expect: 'holes only, meshed', face: f.entityId! };
+  }
   if (PLANT === 'insertions') {
     // Ours's insertions said with a million more by size, the last kind's count moved to the front.
     const r = o.kerne;
@@ -364,6 +420,25 @@ const fresh = () => ({
   // Faces ours meshes kept with a defect (tess-kerne's keepDefects), and by defect: turned, past d, capped.
   kept: 0,
   keptBy: new Map<string, number>(),
+  // HEAL: the faces ours meshes that the fallback is asked for (wantsFallback on ours's triage), the parts with any,
+  // the parts ours meshed without records to triage (none expected), by criterion past the target (a face under
+  // each it has), and a line per face; with ASKED, a row per face.
+  asked: 0,
+  askedParts: 0,
+  unrecorded: 0,
+  askedBy: new Map<string, number>(),
+  askedFaces: [] as string[],
+  askedRows: [] as string[],
+  // HEAL: the time triage took on the check's thread (ms; ours's records' time is in its CPU time), and ours's CPU
+  // time summed over the parts it meshes, so a run's cost can be set against another's.
+  triageMs: 0,
+  oursCpuMs: 0,
+  // The faces ours says are bounded by holes only (its kerne.holesOnly diagnostic's data), the parts with any, and a
+  // line per face: its surface, whether ours meshed it and, under HEAL, whether the fallback is asked for it.
+  holesOnly: 0,
+  holesOnlyMeshed: 0,
+  holesOnlyParts: 0,
+  holesOnlyFaces: [] as string[],
   // Key: our verdict ("ours meshes" or our cause), a tab, the references' column.
   matrix: new Map<string, number>(),
   // The faces ours gives no triangles by class (BEYOND, FAILURE); our failures by cause with its surface kind.
@@ -553,15 +628,12 @@ export const check: FileCheck<string, Tallies> = {
     const { scene } = await imported(f);
     const parts = scene.parts.filter((p) => p.brep);
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-        ...analysisOf(p),
-        origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
+      const req = requestOf(p);
       // (Ours timed by the pool, from its start in a worker: its wall and its thread's CPU time. SMLib's request with
       // ours's expected counts, so its memory budget applies.)
-      const counted = await withExpected(pools.kerne, req);
-      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(b === 'smlib' ? counted : req)
-        .catch((e: Error) => e)));
+      const ref = referenceRequest(req), counted = await withExpected(pools.kerne, ref);
+      const rs = await Promise.all(BACKENDS.map((b) => pools[b].tessellate(b === 'smlib' ? counted
+        : b === 'kerne' ? req : ref).catch((e: Error) => e)));
       const ours = rs[0]!;
       const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
       return { p, times, r: Object.fromEntries(BACKENDS.map((b, i) => [b, rs[i]!])) as
@@ -658,10 +730,12 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       }
     }
     const partFailed = !fine(ours.status) && ours.status !== 'partial';
+    let plantSeen = insertionPlantSeen;
     const cpu = times?.cpuMs;
     if (!partFailed && rows && cpu === undefined) T.untimed++;
     if (!partFailed && rows && cpu !== undefined) {
       T.times[timeBin(cpu)]!++;
+      T.oursCpuMs += cpu;
       T.wallTimes[timeBin(times!.wallMs)]!++;
       if (cpu > SLOW_MS) T.slow.push(`${where} (${rows} faces): ${(cpu / 1000).toFixed(1)} s CPU, `
         + `${(times!.wallMs / 1000).toFixed(1)} s wall, ${ours.status}`);
@@ -678,6 +752,11 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       for (const [k, has] of [['turned', (x.turned ?? 0) > 0], ['past d', (x.deviation ?? 0) > 0],
         ['capped', x.capped === true]] as const) if (has) T.keptBy.set(k, (T.keptBy.get(k) ?? 0) + 1);
     }
+    const askedHere = new Set<number>();
+    if (HEAL && ours.result && !partFailed && rows) {
+      if (await tallyAsked(T, f, where, p, ours.result, planted, askedHere)) plantSeen = true;
+    }
+    if (ours.result && rows && tallyHolesOnly(T, where, p, ours.result, askedHere, planted)) plantSeen = true;
     if (ROUNDS && rows) {
       // Its rounds as said, or (over CPU_MS) at least the last its progress named; its faces still wanting splits.
       const said = ours.result?.kerne?.rounds;
@@ -699,7 +778,7 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       : undefined;
     const modelIds = new Set(ids);
     for (const id of ours.meshed) if (!modelIds.has(id)) T.foreign++;
-    let meshedHere = 0, failedHere = 0, plantSeen = insertionPlantSeen;
+    let meshedHere = 0, failedHere = 0;
     let plantGot = '';
     if (planted && PLANT === 'survey') {
       const x = surveyed!.get(planted.face!);
@@ -763,6 +842,75 @@ async function tallyPart(T: Tallies, f: string, name: string, p: Part, times: Re
       else T.planted.missed.push(`${where}${planted.face !== undefined ? ` face #${planted.face}` : ''}: `
         + `expected "${planted.expect}"${plantGot}`);
     }
+}
+
+/**
+ * HEAL: one part's faces ours meshes that the fallback is asked for, triaged as FallbackTessellator triages its
+ * primary's result (fallback.ts: the request's deflections, the result's reported counts), into T; whether
+ * PLANT=asked's face is among them by crit-distance.
+ */
+async function tallyAsked(T: Tallies, f: string, where: string, p: Part, r: TessellationResult,
+  planted: { expect: string; face?: number } | undefined, asked: Set<number>): Promise<boolean> {
+  if (!r.records) {
+    T.unrecorded++;
+    note(T, 'ours meshed a part without records to triage', where);
+    return false;
+  }
+  const req = requestOf(p), reported = reportedCounts(r);
+  const t0 = performance.now();
+  const { faces } = await triagePart({ request: triageRequestOf(req), records: r.records, target: TARGETS.rendering,
+    context: { linearDeflection: req.linearDeflection, angularDeflection: req.angularDeflection },
+    ...(reported ? { reported } : {}) });
+  T.triageMs += performance.now() - t0;
+  const meshed = meshedIds(r), d = p.brep!.model;
+  const rowOf = new Map(Array.from({ length: d.face.surface.length }, (_, i) => [d.face.id[i]!, i] as const));
+  const defects = new Map(defectsOf(r).map((x) => [x.entityId, x] as const));
+  let here = 0, seen = false;
+  for (const x of faces as FaceClasses[]) {
+    if (!meshed.has(x.entityId) || !wantsFallback(x, TARGETS.rendering)) continue;
+    here++;
+    T.asked++;
+    asked.add(x.entityId);
+    const past = CRITERIA.filter((c) => x.criteria[c].class === 'error' || x.criteria[c].class === 'warn');
+    for (const c of past) bump(T.askedBy, `${c} ${x.criteria[c].class}`);
+    const row = rowOf.get(x.entityId);
+    const kind = row === undefined ? 'unknown' : (decode.surface(d, d.face.surface[row]!) as { kind: string }).kind;
+    const said = past.map((c) => {
+      const k = x.criteria[c];
+      return `${c}:${k.class}:${k.value ?? ''}:${k.limit ?? ''}`;
+    });
+    const y = defects.get(x.entityId);
+    const defect = !y ? '' : [(y.turned ?? 0) > 0 ? 'turned' : '', (y.deviation ?? 0) > 0 ? 'past d' : '',
+      y.capped ? 'capped' : ''].filter(Boolean).join(' + ');
+    T.askedFaces.push(`${where} face #${x.entityId} (${kind}): ${said.join(', ')}${defect ? `; kept ${defect}` : ''}`);
+    if (ASKED) T.askedRows.push([path.relative(corpusDir, f), p.sources[0]!.id, x.entityId, kind, said.join(' '),
+      defect].join('\t'));
+    if (planted?.expect === 'asked by crit-distance' && planted.face === x.entityId
+      && x.criteria['crit-distance'].class === 'error') seen = true;
+  }
+  if (here) T.askedParts++;
+  return seen;
+}
+
+/** The faces ours's kerne.holesOnly names in a part's result (by its data), each with whether it's meshed and asked. */
+function tallyHolesOnly(T: Tallies, where: string, p: Part, r: TessellationResult, asked: Set<number>,
+  planted: { expect: string; face?: number } | undefined): boolean {
+  const ids = r.diagnostics.flatMap((x) => (hasCode(x, 'kerne.holesOnly') ? x.data.faces : []));
+  if (!ids.length) return false;
+  let seen = false;
+  T.holesOnlyParts++;
+  const meshed = meshedIds(r), d = p.brep!.model;
+  const rowOf = new Map(Array.from({ length: d.face.surface.length }, (_, i) => [d.face.id[i]!, i] as const));
+  for (const id of new Set(ids)) {
+    T.holesOnly++;
+    if (meshed.has(id)) T.holesOnlyMeshed++;
+    if (planted?.expect === 'holes only, meshed' && planted.face === id && meshed.has(id)) seen = true;
+    const row = rowOf.get(id);
+    const kind = row === undefined ? 'unknown' : (decode.surface(d, d.face.surface[row]!) as { kind: string }).kind;
+    T.holesOnlyFaces.push(`${where} face #${id} (${kind}): ${meshed.has(id) ? 'meshed' : 'not meshed'}`
+      + `${HEAL ? (asked.has(id) ? ', fallback asked' : ', fallback not asked') : ''}`);
+  }
+  return seen;
 }
 
 /** SURVEY's summary lines (shape_survey.ts's bins). */
@@ -869,9 +1017,19 @@ function report(label: string, T: Tallies): void {
   console.log(`  our failures by cause and surface: ${[...T.causes].sort((x, y) => y[1] - x[1])
     .map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
   const bound = (k: number) => (TIMES[k] === Infinity ? `over ${TIMES[k - 1]} s` : `up to ${TIMES[k]} s`);
+  if (HEAL) {
+    console.log(`  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator `
+      + `triages it): ${pct(T.asked, T.faces)}, in ${T.askedParts} parts; by criterion past the target: `
+      + `${[...T.askedBy].sort((x, y) => y[1] - x[1]).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}; parts `
+      + `ours meshed without records to triage ${T.unrecorded}; triage's time on the check's thread `
+      + `${(T.triageMs / 1000).toFixed(1)} s`);
+  }
   console.log(`  our CPU time on the parts it meshes: ${T.times.map((n, k) => `${bound(k)} ${n}`).join(', ')}, `
     + `untimed ${T.untimed}; ${T.slow.length} slower than ${SLOW_MS / 1000} s, listed below, not failures`);
   console.log(`  our wall time on them: ${T.wallTimes.map((n, k) => `${bound(k)} ${n}`).join(', ')}`);
+  console.log(`  our CPU time on them summed: ${(T.oursCpuMs / 1000).toFixed(0)} s`);
+  console.log(`  ours: faces it says are bounded by holes only (kerne.holesOnly): ${T.holesOnly} in `
+    + `${T.holesOnlyParts} parts, ${T.holesOnlyMeshed} of them meshed`);
   console.log(`  our warnings: ${[...T.warnings].sort((x, y) => y[1] - x[1])
     .map(([k, n]) => `${n} x ${k} ("${T.warningWords.get(k)?.[0]}")`).join('; ') || 'none'}`);
   if (SURVEY) surveyReport(T);
@@ -909,6 +1067,14 @@ function report(label: string, T: Tallies): void {
   }
   console.log(`\n### Faces without our triangles (${T.unmeshed.length}): our cause; the references; the class`);
   for (const x of [...T.unmeshed].sort()) console.log(`  ${x}`);
+  if (HEAL) {
+    console.log(`\n### Faces ours meshes that the fallback is asked for (${T.askedFaces.length}): each criterion past `
+      + 'the target (criterion:class:value:limit); a defect ours kept it with');
+    for (const x of [...T.askedFaces].sort()) console.log(`  ${x}`);
+  }
+  console.log(`\n### Faces ours says are bounded by holes only (${T.holesOnlyFaces.length}): its surface; meshed or `
+    + `not${HEAL ? '; whether the fallback is asked for it' : ''}`);
+  for (const x of [...T.holesOnlyFaces].sort()) console.log(`  ${x}`);
   if (SURVEY) {
     console.log(`\n### Faces all three mesh where one leaves a sampled point past 1.1 x the deflection `
       + `(${T.survey.over.length}): each backend's worst over the deflection`);
@@ -974,12 +1140,10 @@ if (import.meta.main) {
       for (const [l, id, where, why, planted] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { aloneLines.push(`  ${where}: not found again`); continue; }
-        const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-          ...analysisOf(p), origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
+        const req = requestOf(p);
         const ours = await pools.kerne.tessellate(req).catch((e: Error) => e);
-        const counted = await withExpected(pools.kerne, req);
-        const [occt, smlib] = await Promise.all([pools.occt.tessellate(req).catch((e: Error) => e),
+        const ref = referenceRequest(req), counted = await withExpected(pools.kerne, ref);
+        const [occt, smlib] = await Promise.all([pools.occt.tessellate(ref).catch((e: Error) => e),
           pools.smlib.tessellate(counted).catch((e: Error) => e)]);
         const times = ours instanceof Error ? undefined : pools.kerne.pool.timesOf(ours);
         const facesBefore = per.get(l!)!.faces;
@@ -1019,6 +1183,11 @@ if (import.meta.main) {
     for (const T of per.values()) merge(total, T);
     writeFailures(total);
   }
+  if (ASKED) {
+    const rows = [...per.values()].flatMap((T) => T.askedRows).sort();
+    fs.writeFileSync(ASKED_PATH, ['file\tpart\tface\tsurface\tcriteria\tkept', ...rows].join('\n') + '\n');
+    console.log(`ASKED: ${rows.length} rows written to ${ASKED}`);
+  }
   if (PLANT && !ROW_PLANTS.includes(PLANT)) {
     const total = fresh();
     for (const T of per.values()) merge(total, T);
@@ -1052,10 +1221,7 @@ if (import.meta.main) {
       for (const [id, where, why] of rows) {
         const p = scene.parts.find((q) => q.brep && q.sources[0]!.id === Number(id));
         if (!p) { console.log(`  ${where}: not found again`); continue; }
-        const r = await alone.tessellate({ target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-          ...analysisOf(p),
-          origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true }).catch((e: Error) => e);
+        const r = await alone.tessellate(requestOf(p)).catch((e: Error) => e);
         const ids = Array.from({ length: p.brep!.model.face.surface.length }, (_, i) => p.brep!.model.face.id[i]!);
         const o = outcome(r, ids);
         const times = r instanceof Error ? undefined : alone.pool.timesOf(r);

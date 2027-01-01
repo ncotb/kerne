@@ -1,0 +1,34 @@
+file	part	face	surface	criteria	kept
+../demos/ftc-23511-decode.stpZ	153945	817810	bspline	crit-folds:error:548:	
+../demos/ftc-23511-decode.stpZ	153955	818590	bspline	crit-folds:error:251:	
+../demos/ftc-23511-decode.stpZ	153955	818594	bspline	crit-folds:error:245:	
+../demos/ftc-23511-decode.stpZ	153966	819279	torus	crit-folds:error:24:	
+../demos/ftc-23511-decode.stpZ	153968	819327	bspline	crit-folds:error:546:	
+../demos/ftc-23511-decode.stpZ	154022	827910	bspline	crit-folds:error:551:	
+../demos/ftc-23511-decode.stpZ	154031	828156	bspline	crit-folds:error:534:	
+../demos/ftc-23511-decode.stpZ	154123	832283	bspline	crit-folds:error:552:	
+../demos/ftc-23511-decode.stpZ	154147	835521	bspline	crit-folds:error:542:	
+../demos/ftc-23511-decode.stpZ	154181	840472	torus	crit-area:warn:0.458721592824547:0.37160450632998965 crit-folds:error:5:	
+../demos/ftc-23511-decode.stpZ	154195	843593	bspline	crit-turned:warn:1: crit-folds:error:1:	
+../demos/ftc-23511-decode.stpZ	154195	843664	torus	crit-folds:error:18:	
+../demos/ftc-23511-decode.stpZ	154195	843668	torus	crit-folds:error:18:	
+../demos/ftc-23511-decode.stpZ	154195	843800	torus	crit-folds:error:15:	
+../demos/ftc-23511-decode.stpZ	154195	843824	torus	crit-folds:error:15:	
+../demos/ftc-23511-decode.stpZ	154268	853312	torus	crit-folds:error:72:	
+../demos/race-car.stpZ	172490	1048069	bspline	crit-folds:error:482:	
+../demos/race-car.stpZ	172545	1051188	bspline	crit-folds:error:476:	
+../demos/race-car.stpZ	172690	1056601	bspline	crit-folds:error:476:	
+../demos/race-car.stpZ	172690	1056603	bspline	crit-folds:error:505:	
+../demos/race-car.stpZ	172931	1069087	bspline	crit-folds:error:482:	
+../demos/race-car.stpZ	172949	1071186	bspline	crit-folds:error:5:	
+../demos/race-car.stpZ	173452	1090930	bspline	crit-folds:error:70:	
+../demos/so101-arm.stpZ	1734	156589	sphere	crit-folds:error:6:	
+../demos/so101-arm.stpZ	1734	156593	sphere	crit-folds:error:6:	
+../demos/so101-arm.stpZ	1734	156594	sphere	crit-folds:error:6:	
+gkv311-opencascade-dataset/step/ec_exhaust-A.stp	3049	3141	plane	crit-area:error:15299.02630833074:20976.735140461533	
+gkv311-opencascade-dataset/step/ec_exhaust-A.stp	3049	3504	plane	crit-area:error:15299.02630833074:20976.735140461682	
+gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp	10	20019	bspline	crit-folds:error:1:	
+gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp	10	19995	bspline	crit-folds:error:1:	
+nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp	13541	5349	torus	crit-folds:error:5:	
+nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp	13541	5535	torus	crit-folds:error:5:	
+nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp	13541	6825	torus	crit-folds:error:8:	
