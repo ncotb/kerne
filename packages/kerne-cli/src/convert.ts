@@ -426,7 +426,8 @@ ${PROFILE_LINES}
                            edges cross at each, at the corners, the stretch between a new edge;
                            surfaceFace makes a part's bare B-spline surfaces faces where edgeSew sews them;
                            loopsReversed reverses a face's loop whose every edge its neighbour uses the same way,
-                           where another loop of the face agrees with its neighbours, the face's sense kept)
+                           where another loop of the face agrees with its neighbours and winds the same way as it,
+                           the face's sense kept)
       --heal-fit <mm>      the tolerance a p-curve healing makes for a bare use is fitted within, where tighter
                            than its edge's (default ${PCURVE_FIT_TOLERANCE}: as fine as the fine profile meshes)
   -j, --workers <n>        parts tessellated (and healed) at once, each in a worker (default ${defaultWorkers()}); 0:

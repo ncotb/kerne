@@ -1,16 +1,17 @@
 // loopsReversed: a face's loop that alone uses its edges the same way as its neighbours do, beside a loop of the face
 // that agrees with its neighbours, reversed (the face's sense kept) before orientShells' loops step would turn the
 // neighbours and then flip the face: ec_exhaust-A #3141's flange, its outline running with its hole. Where the other
-// use of such an edge is in a loop of that kind too, or the face has one loop, nothing is reversed here.
+// use of such an edge is in a loop of that kind too, or the face has one loop, nothing is reversed here; nor where the
+// two loops already wind opposite ways in (u, v), the neighbours then what's turned (a hole's rim sewn the other way).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { type BrepData, BrepBuilder, openAnalysis, openBrep, PROVENANCE } from '@ncotb/cad-brep';
 import { init as initOracle, shellVolumes } from '@ncotb/cad-oracle';
-import { init as initGeom } from '@ncotb/cad-geom';
 import { hasCode } from '@ncotb/cad-scene';
 import { healPart } from '../src/index.ts';
-import { loopReversals } from '../src/fix/shells.ts';
-import { planarFaces, planted, plate, plates, reverseLoop, type V3 } from './fixtures.ts';
+import { Geometry, init as initGeom } from '@ncotb/cad-geom';
+import { loopReversals, loopSigns } from '../src/fix/shells.ts';
+import { planarFaces, planted, plate, plates, reverseLoop, rimTurned, type V3 } from './fixtures.ts';
 
 const geom = await initGeom(), oracle = await initOracle();
 
@@ -77,7 +78,7 @@ test('the guard: a hole run with the loop of the one face beside it (that face\'
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
     faces: fs.map((face) => ({ face, sense: true })) }), sense: true }] }) });
   const d = b.finish();
-  assert.deepEqual(loopReversals(d), { loops: [], faces: [], visited: loopReversals(d).visited });
+  assert.deepEqual(loopReversals(d), { loops: [], faces: [], picks: [], visited: loopReversals(d).visited });
   // (The lid run the other way: every use once each way, nothing to reverse either.)
   const ok = openBrep(new Uint8Array(d.buffer.slice(0)));
   reverseLoop(ok, ok.face.firstLoop[1]!);
@@ -158,4 +159,117 @@ test('loopReversals\' work grows linearly with the plates: coedges visited per p
   assert.ok(per[0]! > 0);
   assert.deepEqual(per, [per[0], per[0], per[0]]);
   assert.equal(loopReversals(planted(16)).loops.length, 16);
+});
+
+/** Face `id`'s loops in `d` as (edge id, orientation) per use, in order: what it is, whatever its rows. */
+const loopsOf = (d: BrepData, id: number) => {
+  const f = Array.from(d.face.id).indexOf(id), out: number[][][] = [];
+  for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
+    const uses: number[][] = [];
+    for (let c = d.loop.first[l]!; c < d.loop.first[l]! + d.loop.count[l]!; c++) {
+      uses.push([d.edge.id[d.coedge.edge[c]!]!, d.coedge.orientation[c]!]);
+    }
+    out.push(uses);
+  }
+  return out;
+};
+
+/** heal.loopsHeld's data, each loop's areas checked against `want` (by face id: the loop's and its partner's). */
+function heldOf(diagnostics: readonly Parameters<typeof hasCode>[0][], want: Record<number, [number, number]>) {
+  const said = diagnostics.find((x) => hasCode(x, 'heal.loopsHeld'));
+  assert.ok(said && hasCode(said, 'heal.loopsHeld'), 'held said');
+  assert.deepEqual(said.data.loops.map((x) => x.face.id).sort(), Object.keys(want).map(Number).sort());
+  for (const x of said.data.loops) {
+    const [a, b] = want[x.face.id]!;
+    assert.equal(x.why, 'opposite');
+    assert.ok(Math.abs(x.area - a) < 1e-9 && Math.abs(x.partnerArea - b) < 1e-9, JSON.stringify(x));
+    assert.ok(x.bound > 0 && x.bound < 1e-9, `bound ${x.bound}`);
+  }
+  return said.data.loops;
+}
+
+// (The plate's top in (u, v): its plane's origin the outer top corner (-2, -2, 1), u along +x, v along +y, so its
+// outline winds +16 and its hole -4; the bottom's plane from its outline run about -z, the same magnitudes.)
+test('a hole whose rim is sewn the other way (its four walls turned whole): topology picks the top\'s and the '
+  + 'bottom\'s holes, but each winds opposite its outline already: held, said with both areas; loopTurns turns the '
+  + 'walls back and the plate is as built', async () => {
+  const d = rimTurned(), row = (id: number) => Array.from(d.face.id).indexOf(id);
+  const picked = loopReversals(d);
+  assert.deepEqual(picked.faces, [row(200), row(201)].sort((x, y) => x - y));
+  assert.deepEqual(picked.loops, [d.face.firstLoop[row(200)]! + 1, d.face.firstLoop[row(201)]! + 1]
+    .sort((x, y) => x - y));
+  {
+    using g = new Geometry(geom, new Uint8Array(d.buffer));
+    const r = loopSigns(g, d, picked);
+    assert.deepEqual([r.loops, r.faces], [[], []]);
+    assert.deepEqual(r.held.map((x) => [x.face, x.loop, x.partner, x.why]),
+      [200, 201].map((id) => [row(id), d.face.firstLoop[row(id)]! + 1, d.face.firstLoop[row(id)]!, 'opposite'])
+        .sort((x, y) => (x[0] as number) - (y[0] as number)));
+  }
+  const h = await healPart(d, {}, geom);
+  assert.ok(!h.diagnostics.some((x) => hasCode(x, 'heal.loopsReversed')));
+  const held = heldOf(h.diagnostics, { 200: [-4, 16], 201: [-4, 16] });
+  assert.deepEqual(held.map((x) => [x.loop.id, x.partner.id]).sort(), [[302, 301], [304, 303]]);
+  const turned = h.diagnostics.find((x) => hasCode(x, 'heal.facesTurned'));
+  assert.ok(turned && hasCode(turned, 'heal.facesTurned') && turned.data.faces === 4);
+  assert.ok(same(h.model, plates()), 'the plate as built');
+  assert.deepEqual(volumes(h.model), [12]);
+});
+
+test('the rim sewn the other way where loopTurns turns nothing (a wall in a second shell too, as trj6_k1-td-214 and '
+  + 'wgehaeuse_surface #38359 leave it): the holes held all the same, the top\'s loops as given', async () => {
+  const d = rimTurned(false, { shells: [[6]] });
+  assert.equal(loopReversals(d).faces.length, 2);
+  const h = await healPart(d, {}, geom);
+  assert.ok(!h.diagnostics.some((x) => hasCode(x, 'heal.loopsReversed')));
+  assert.ok(!h.diagnostics.some((x) => hasCode(x, 'heal.facesTurned')), 'loopTurns turns nothing');
+  heldOf(h.diagnostics, { 200: [-4, 16], 201: [-4, 16] });
+  assert.deepEqual(loopsOf(h.model, 200), loopsOf(d, 200));
+});
+
+test('the rim sewn the other way with the top\'s sense wrong too (the k1 model\'s #2758): held, the walls turned back '
+  + 'and the top\'s sense flipped to its loops: the plate as built', async () => {
+  const h = await healPart(rimTurned(true), {}, geom);
+  assert.ok(!h.diagnostics.some((x) => hasCode(x, 'heal.loopsReversed')));
+  heldOf(h.diagnostics, { 200: [-4, 16], 201: [-4, 16] });
+  const flipped = h.diagnostics.find((x) => hasCode(x, 'heal.sensesFlipped'));
+  assert.ok(flipped && hasCode(flipped, 'heal.sensesFlipped') && flipped.data.faces.some((f) => f.id === 200));
+  assert.ok(same(h.model, plates()), 'the plate as built');
+});
+
+test('the outline run with its hole (ec_exhaust-A\'s flange): the two wind the same way, -16 and -4, so the outline '
+  + 'is reversed; an area within its rounding bound is held, not judged', () => {
+  const d = planted(), top = Array.from(d.face.id).indexOf(200);
+  {
+    using g = new Geometry(geom, new Uint8Array(d.buffer));
+    const r = loopSigns(g, d, loopReversals(d));
+    assert.deepEqual([r.loops, r.faces, r.held], [[d.face.firstLoop[top]], [top], []]);
+  }
+  // (A square with a hole of three points on one line, its area rounding's alone: asked of as if topology had picked
+  // the hole, it's held within its bound.)
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const pts: V3[] = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [0.1, 0.3, 0], [0.2, 0.6, 0], [0.3, 0.9, 0]];
+  const fs = planarFaces(b, pts, [[[0, 1, 2, 3], [4, 5, 6]]]);
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: fs.map((face) => ({ face, sense: true })) }), sense: true }] }) });
+  const flat = b.finish();
+  using g = new Geometry(geom, new Uint8Array(flat.buffer));
+  const r = loopSigns(g, flat, { loops: [1], faces: [0], picks: [{ face: 0, full: [1], clean: [0] }], visited: 0 });
+  assert.deepEqual([r.loops, r.faces], [[], []]);
+  assert.equal(r.held.length, 1);
+  assert.equal(r.held[0]!.why, 'withinBound');
+  assert.ok(Math.abs(r.held[0]!.area) <= r.held[0]!.bound && Math.abs(r.held[0]!.partnerArea - 16) < 1e-9,
+    JSON.stringify(r.held[0]));
+  // (Judged against every clean loop: a hole asked of beside another hole winding its way and the outline winding
+  // the other, the other hole listed first, is held against the outline.)
+  const b2 = new BrepBuilder({ uncertainty: 1e-6 });
+  const pts2: V3[] = [[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [1, 1, 0], [2, 1, 0], [2, 2, 0], [1, 2, 0],
+    [3, 3, 0], [3.5, 3, 0], [3.5, 3.5, 0], [3, 3.5, 0]];
+  const fs2 = planarFaces(b2, pts2, [[[0, 1, 2, 3], [4, 7, 6, 5], [8, 11, 10, 9]]]);
+  b2.addItem({ kind: 'body', ref: b2.addBody({ kind: 'sheet', members: [{ ref: b2.addShell({ kind: 'open',
+    faces: fs2.map((face) => ({ face, sense: true })) }), sense: true }] }) });
+  const two = b2.finish();
+  using g2 = new Geometry(geom, new Uint8Array(two.buffer));
+  const r2 = loopSigns(g2, two, { loops: [1], faces: [0], picks: [{ face: 0, full: [1], clean: [2, 0] }], visited: 0 });
+  assert.deepEqual([r2.loops, r2.held.map((x) => [x.loop, x.partner, x.why])], [[], [[1, 0, 'opposite']]]);
 });

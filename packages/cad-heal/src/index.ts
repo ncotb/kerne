@@ -29,8 +29,9 @@ import { trimsAsBases } from './bases.ts';
 import { compactCurves } from './compact.ts';
 import { ModelEdit } from './edit.ts';
 import { boundsCappedSaid, boundsSaid, closeSaid, coincidentSaid, collapseSaid, cornerSaid, finsSaid, joinSaid,
-  looseSaid, loopsReversedSaid, loopsTurnedSaid, flatSaid, overshootSaid, poleEdgesSaid, rebuildSaid, senseSaid,
-  sensesSaid, shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, surfaceSaid, tightSaid, touchSaid } from './said.ts';
+  looseSaid, loopsHeldSaid, loopsReversedSaid, loopsTurnedSaid, flatSaid, overshootSaid, poleEdgesSaid, rebuildSaid,
+  senseSaid, sensesSaid, shellsTurnedSaid, sliversSaid, sewSaid, splitSaid, surfaceSaid, tightSaid, touchSaid }
+  from './said.ts';
 import { tolerances } from './measure.ts';
 import { isError } from './fix/growth.ts';
 import { curveTolerances, FAR, SPAN, strayPoles } from './fix/poles.ts';
@@ -54,7 +55,7 @@ import { dropFlatPieces, type FlatResult } from './fix/flat.ts';
 import { dropFins, type FinResult } from './fix/fin.ts';
 import { rebuildCurves, type RebuildResult } from './fix/rebuild.ts';
 import { faceRemoved, facesRemoved } from './removed.ts';
-import { confirmAgainst, faceSenses, flipSenses, loopReversals, loopTurns, reverseLoops, type ShellVerdict,
+import { confirmAgainst, faceSenses, flipSenses, loopReversals, loopSigns, loopTurns, reverseLoops, type ShellVerdict,
   shellVerdicts, turnFaces, turnShells } from './fix/shells.ts';
 import { fixesMask, fixesOn, HEAL_VERSION, type HealFix, type HealOptions, PCURVE_FIT_TOLERANCE } from './options.ts';
 import { type HealProgress, healProgressWords, type HealSceneProgress } from './progress.ts';
@@ -400,7 +401,14 @@ async function healUntimed(model: BrepData, opts: HealOptions, module?: GeomModu
     let perm: Int32Array | undefined;
     // Loops that alone use their edges the same way as their neighbours, reversed first (their faces' senses kept),
     // so loopTurns doesn't turn the neighbours and then the face whole for one loop: ec_exhaust-A's flanges.
-    const lr = fixes.has('loopsReversed') ? loopReversals(healed) : undefined;
+    // (Topology picks them; their winding against their face's clean loop decides: loopSigns.)
+    const picked = fixes.has('loopsReversed') ? loopReversals(healed) : undefined;
+    let lr: ReturnType<typeof loopSigns> | undefined;
+    if (picked?.loops.length) {
+      using gl = new Geometry(geom, new Uint8Array(healed.buffer));
+      lr = loopSigns(gl, healed, picked);
+      loopsHeldSaid(healed, lr.held, diagnostics);
+    }
     if (lr?.loops.length) {
       loopsReversedSaid(healed, lr, diagnostics);
       const t = reverseLoops(healed, lr.loops, new Set(lr.faces));

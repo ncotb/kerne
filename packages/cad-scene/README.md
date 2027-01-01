@@ -591,6 +591,7 @@ What a [`Diagnostic`](#diagnostic) says, for code: each code, the type of its `d
 | `occt.curvesUnmapped` | `{ count: number }` | Wireframe curves OCCT made that it couldn't map to a STEP entity id (kerne-occt's STEP route). |
 | `occt.curvesNoPolygon` | `{ count: number }` | Wireframe curves OCCT failed to discretize, left out (kerne-occt). |
 | `heal.loopsReversed` | `{ faces: Row[]; loops: Row[] }` | loopsReversed: `loops` reversed, one loop of each of `faces` that alone used its edges as its neighbours do, the faces' senses kept. |
+| `heal.loopsHeld` | `{ loops: LoopHeld[] }` | loopsReversed: loops its topology picked (every edge used the same way as a neighbour uses it, another loop of the face agreeing with its neighbours) left as they are, by their winding against that loop's. |
 | `heal.facesTurned` | `{ faces: number; shells: Row[] }` | orientShells: `faces` faces of `shells` turned to agree with their shells' other faces. |
 | `heal.edgeTwiceLeft` | `{ shell: Row; why: EdgeTwiceWhy }` | orientShells: a shell using an edge twice the same way, left as built. |
 | `heal.sensesFlipped` | `{ faces: Row[]; inClosed: number; inSheets: number }` | orientShells: faces' senses flipped to their loops'. |
