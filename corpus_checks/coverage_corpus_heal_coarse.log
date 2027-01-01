@@ -1,0 +1,354 @@
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 2.6; speed 6071 on 1 thread, 77187 on 18
+runner: IDLE_MS=0, the watchdog off
+builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
+coverage: tess-kerne against OCCT (native route) and SMLib, coarse profile (0.2 mm, 0.5235987755982988 rad), ours's limit 120 s of CPU (480 s of wall the backstop), the references' 600 s of wall, slow over 120 s of CPU; healing on (cad-heal's default fixes); 2834 s, 2 processes x 1 workers per backend
+
+## test_corpus/third_party.txt
+517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts, 85925 faces
+  ours parts: ok 3115, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles failed 3 of 85925 (0.00%)
+  OCCT parts: ok 3099, partial 16, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 172 of 85925 (0.20%)
+  SMLib parts: ok 3083, partial 30, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 84 of 85925 (0.10%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 85925 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 63 of 85925 (0.07%); by defect: turned 22, past d 45, capped 1
+  ours meshes 85922 faces, 1 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: failure 3
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+         85673         168          80           1     85922  ours meshes
+             0           0           0           2         2  invalidModel: edgeNotSampled
+             0           0           0           1         1  unsupported: noLoopsNoExtent
+  every face accounted for: yes (85925 in the matrix of 85925)
+  our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, unsupported: noLoopsNoExtent (plane) 1
+  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 2 of 85925 (0.00%), in 1 parts; by criterion past the target: crit-area error 2; parts ours meshed without records to triage 0; triage's time on the check's thread 0.1 s
+  our CPU time on the parts it meshes: up to 1 s 2964, up to 10 s 139, up to 60 s 14, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 2964, up to 10 s 139, up to 60 s 14, up to 120 s 0, over 120 s 0
+  our CPU time on them summed: 827 s
+  ours: faces it says are bounded by holes only (kerne.holesOnly): 13 in 9 parts, 13 of them meshed
+  our warnings: 29 x warning kerne.refused ("2 faces meshed with triangles their criteria still refuse: 2 triangles, 0 of them slivers in a pole's fan; by why: normals apart 2"); 22 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 7 x warning kerne.unsplit ("4 faces still wanting their edges split when the rounds ran out"); 4 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.splitsDropped ("3 faces with split requests dropped (no edge's, crease's or ring's segment): #1296 (4), #1299 (4), #1300 (2)"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172")
+
+       4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+       1 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168
+       1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+       1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (3): our cause; the references; the class
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
+
+### Faces ours meshes that the fallback is asked for (2): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (plane): crit-area:error:15280.82458079699:20976.735140461533
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (plane): crit-area:error:15280.82458079699:20976.735140461682
+
+### Faces ours says are bounded by holes only (13): its surface; meshed or not; whether the fallback is asked for it
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1170 face #15617 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1377 face #16771 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1486 face #14963 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #82327 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #88094 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #89150 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug29564.stp #19 face #465 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113 face #179 (revolution): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1920 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1922 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1931 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1933 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp #10 face #3638 (sphere): meshed, fallback not asked
+
+## test_corpus/demos.txt
+29 files (0 over 1000 MB skipped, 0 failed), 3408 B-rep parts, 219851 faces
+  ours parts: ok 3393, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles failed 3 of 219851 (0.00%)
+  OCCT parts: ok 3369, partial 26, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles 61 of 219851 (0.03%)
+  SMLib parts: ok 3354, partial 41, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 13; faces without triangles 83 of 219851 (0.04%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 219851 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 36 of 219851 (0.02%); by defect: turned 22, past d 15
+  ours meshes 219848 faces, 2 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: failure 3
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+        219706          59          81           2    219848  ours meshes
+             2           0           0           0         2  invalidModel: boundaryThroughPoint
+             1           0           0           0         1  noConvergence: poleFanFolded
+  every face accounted for: yes (219851 in the matrix of 219851)
+  our failures by cause and surface: invalidModel: boundaryThroughPoint (sphere) 2, noConvergence: poleFanFolded (sphere) 1
+  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 51 of 219851 (0.02%), in 14 parts; by criterion past the target: crit-folds error 32, crit-area error 19, crit-turned warn 13; parts ours meshed without records to triage 0; triage's time on the check's thread 0.3 s
+  our CPU time on the parts it meshes: up to 1 s 3154, up to 10 s 223, up to 60 s 18, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 3153, up to 10 s 224, up to 60 s 18, up to 120 s 0, over 120 s 0
+  our CPU time on them summed: 1228 s
+  ours: faces it says are bounded by holes only (kerne.holesOnly): 45 in 10 parts, 45 of them meshed
+  our warnings: 95 x warning kerne.refused ("9 faces meshed with triangles their criteria still refuse: 32 triangles, 0 of them slivers in a pole's fan; by why: normals apart 32"); 28 x warning kerne.unsplit ("3 faces still wanting their edges split when the rounds ran out"); 22 x warning mesh.keptDefects ("faces kept with defects: 1 (#216089 (3678 triangles turned, past the limits))"); 21 x warning kerne.fanned ("1 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #216058"); 4 x warning kerne.splitsDropped ("2 faces with split requests dropped (no edge's, crease's or ring's segment): #852435 (1), #852489 (1)"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
+
+       2 ours meshes where OCCT and SMLib both fail  e.g. ../demos/ftc-23511-decode.stpZ #154195 face #843592; ../demos/ftc-23511-decode.stpZ #154181 face #840181
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (3): our cause; the references; the class
+  ../demos/race-car.stpZ #172878 face #1063482 (sphere): invalidModel: boundaryThroughPoint (invalidModel: its boundary in (u, v) through its own point (a pole's ring or a vertex through a pole's ring or a vertex)); both mesh; failure
+  ../demos/race-car.stpZ #172878 face #1063486 (sphere): invalidModel: boundaryThroughPoint (invalidModel: its boundary in (u, v) through its own point (a pole's ring or a vertex through a pole's ring or a vertex)); both mesh; failure
+  ../demos/so101-arm.stpZ #1734 face #156593 (sphere): noConvergence: poleFanFolded (noConvergence: a pole's fan folds over itself: 3 edges used twice the same way); both mesh; failure
+
+### Faces ours meshes that the fallback is asked for (51): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
+  ../demos/automotive-engine.stpZ #2404 face #294052 (bspline): crit-folds:error:5:
+  ../demos/automotive-engine.stpZ #2404 face #294061 (bspline): crit-folds:error:5:
+  ../demos/automotive-engine.stpZ #2473 face #301485 (sphere): crit-area:error:197030.49720507252:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301495 (sphere): crit-area:error:197031.30352068317:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301505 (sphere): crit-area:error:197029.35239786297:13.987439442775212
+  ../demos/automotive-engine.stpZ #2473 face #301515 (sphere): crit-area:error:197031.6620973843:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301525 (sphere): crit-area:error:197030.75923383562:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301535 (sphere): crit-area:error:197030.00117965546:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301545 (sphere): crit-area:error:197030.81147934252:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301555 (sphere): crit-area:error:197031.84568697918:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301565 (sphere): crit-area:error:197029.94478599142:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301575 (sphere): crit-area:error:197029.94269966448:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301585 (sphere): crit-area:error:197031.5807755506:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301595 (sphere): crit-area:error:197029.99324443075:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301605 (sphere): crit-area:error:197031.6342688181:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301615 (sphere): crit-area:error:197030.55478430892:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301625 (sphere): crit-area:error:197030.35032889055:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301635 (sphere): crit-area:error:197029.9907354572:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301645 (sphere): crit-area:error:197031.64930992428:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301655 (sphere): crit-area:error:197030.11004794584:13.987439442775212
+  ../demos/automotive-engine.stpZ #2473 face #301665 (sphere): crit-area:error:197029.87454945137:13.987439442746108
+  ../demos/cr10-printer.stpZ #286272 face #101384 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #139720 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #397990 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #71925 (bspline): crit-folds:error:58:
+  ../demos/ftc-23511-decode.stpZ #153955 face #818590 (bspline): crit-folds:error:157:
+  ../demos/ftc-23511-decode.stpZ #153955 face #818594 (bspline): crit-folds:error:143:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840634 (torus): crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840709 (torus): crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840946 (bspline): crit-folds:error:1:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842500 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842501 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842513 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842524 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842525 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842536 (sphere): crit-turned:warn:1:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154195 face #843593 (bspline): crit-turned:warn:1:, crit-folds:error:1:
+  ../demos/ftc-23511-decode.stpZ #154195 face #843790 (torus): crit-folds:error:12:
+  ../demos/ftc-23511-decode.stpZ #154253 face #850888 (torus): crit-folds:error:387:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852811 (sphere): crit-turned:warn:1:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852822 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852823 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852836 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852849 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852850 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/neutron.stpZ #1623 face #77390 (bspline): crit-folds:error:2:
+  ../demos/race-car.stpZ #172374 face #1037112 (bspline): crit-folds:error:8:
+  ../demos/race-car.stpZ #173254 face #1083355 (torus): crit-folds:error:7:
+  ../demos/race-car.stpZ #173462 face #1091215 (torus): crit-folds:error:10:
+  ../demos/so101-arm.stpZ #1734 face #156589 (sphere): crit-folds:error:3:
+  ../demos/so101-arm.stpZ #1734 face #156594 (sphere): crit-folds:error:3:
+
+### Faces ours says are bounded by holes only (45): its surface; meshed or not; whether the fallback is asked for it
+  ../demos/automotive-engine.stpZ #2446 face #298746 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298747 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298748 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298749 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298750 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298751 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298752 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298753 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298754 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298755 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2473 face #301485 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301495 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301505 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301515 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301525 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301535 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301545 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301555 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301565 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301575 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301585 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301595 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301605 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301615 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301625 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301635 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301645 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301655 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301665 (sphere): meshed, fallback asked
+  ../demos/race-car.stpZ #172470 face #1044626 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172470 face #1044627 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172509 face #1048655 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172509 face #1048656 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172535 face #1050723 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172535 face #1050724 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172550 face #1051362 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172550 face #1051363 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172747 face #1059582 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172747 face #1059583 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172765 face #1060464 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172765 face #1060465 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172910 face #1067265 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172910 face #1067266 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172918 face #1067457 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172918 face #1067458 (torus): meshed, fallback not asked
+
+## all lists
+546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts, 305776 faces
+  ours parts: ok 6508, partial 4, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles failed 6 of 305776 (0.00%)
+  OCCT parts: ok 6468, partial 42, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 233 of 305776 (0.08%)
+  SMLib parts: ok 6437, partial 71, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 167 of 305776 (0.05%)
+  ours: faces beyond repair (input, apart from our failures): 0 of 305776 (0.00%); by cause and surface: none
+  ours: faces kept with defects (meshed, counted as meshed): 99 of 305776 (0.03%); by defect: turned 44, past d 60, capped 1
+  ours meshes 305770 faces, 3 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
+  faces without our triangles by class: failure 6
+  the matrix, faces (rows ours, columns OCCT and SMLib):
+     both mesh  OCCT fails SMLib fails   both fail       all  ours
+        305379         227         161           3    305770  ours meshes
+             2           0           0           0         2  invalidModel: boundaryThroughPoint
+             0           0           0           2         2  invalidModel: edgeNotSampled
+             1           0           0           0         1  noConvergence: poleFanFolded
+             0           0           0           1         1  unsupported: noLoopsNoExtent
+  every face accounted for: yes (305776 in the matrix of 305776)
+  our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, invalidModel: boundaryThroughPoint (sphere) 2, unsupported: noLoopsNoExtent (plane) 1, noConvergence: poleFanFolded (sphere) 1
+  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 53 of 305776 (0.02%), in 15 parts; by criterion past the target: crit-folds error 32, crit-area error 21, crit-turned warn 13; parts ours meshed without records to triage 0; triage's time on the check's thread 0.4 s
+  our CPU time on the parts it meshes: up to 1 s 6118, up to 10 s 362, up to 60 s 32, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 6117, up to 10 s 363, up to 60 s 32, up to 120 s 0, over 120 s 0
+  our CPU time on them summed: 2054 s
+  ours: faces it says are bounded by holes only (kerne.holesOnly): 58 in 19 parts, 58 of them meshed
+  our warnings: 124 x warning kerne.refused ("2 faces meshed with triangles their criteria still refuse: 2 triangles, 0 of them slivers in a pole's fan; by why: normals apart 2"); 44 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 35 x warning kerne.unsplit ("4 faces still wanting their edges split when the rounds ran out"); 25 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 5 x warning kerne.splitsDropped ("3 faces with split requests dropped (no edge's, crease's or ring's segment): #1296 (4), #1299 (4), #1300 (2)"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
+
+       4 SMLib no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #15735: 1 faces failed to mesh: #20353; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #13505: 1 faces failed to mesh: #19461; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12925: 1 faces failed to mesh: #19229; gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #11040: 1 faces failed to mesh: #18475
+       3 ours meshes where OCCT and SMLib both fail  e.g. gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #18168; ../demos/ftc-23511-decode.stpZ #154195 face #843592; ../demos/ftc-23511-decode.stpZ #154181 face #840181
+       1 OCCT no triangles: error mesh.partFailed kind=builder  e.g. gkv311-opencascade-dataset/step/bug31292.stp #62: native builder: not built yet: an edge without a vertex
+       1 OCCT no triangles: error mesh.facesFailed  e.g. gkv311-opencascade-dataset/step/bug26451_Test_STEP.stp #12210: 1 faces failed to mesh
+
+### Parts ours doesn't mesh (0), each with its cause
+
+### Parts ours meshes, but slower than 120 s of CPU (0): its CPU and wall times, its status
+
+### Faces without our triangles (6): our cause; the references; the class
+  ../demos/race-car.stpZ #172878 face #1063482 (sphere): invalidModel: boundaryThroughPoint (invalidModel: its boundary in (u, v) through its own point (a pole's ring or a vertex through a pole's ring or a vertex)); both mesh; failure
+  ../demos/race-car.stpZ #172878 face #1063486 (sphere): invalidModel: boundaryThroughPoint (invalidModel: its boundary in (u, v) through its own point (a pole's ring or a vertex through a pole's ring or a vertex)); both mesh; failure
+  ../demos/so101-arm.stpZ #1734 face #156593 (sphere): noConvergence: poleFanFolded (noConvergence: a pole's fan folds over itself: 3 edges used twice the same way); both mesh; failure
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #423 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
+  gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
+
+### Faces ours meshes that the fallback is asked for (53): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
+  ../demos/automotive-engine.stpZ #2404 face #294052 (bspline): crit-folds:error:5:
+  ../demos/automotive-engine.stpZ #2404 face #294061 (bspline): crit-folds:error:5:
+  ../demos/automotive-engine.stpZ #2473 face #301485 (sphere): crit-area:error:197030.49720507252:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301495 (sphere): crit-area:error:197031.30352068317:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301505 (sphere): crit-area:error:197029.35239786297:13.987439442775212
+  ../demos/automotive-engine.stpZ #2473 face #301515 (sphere): crit-area:error:197031.6620973843:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301525 (sphere): crit-area:error:197030.75923383562:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301535 (sphere): crit-area:error:197030.00117965546:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301545 (sphere): crit-area:error:197030.81147934252:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301555 (sphere): crit-area:error:197031.84568697918:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301565 (sphere): crit-area:error:197029.94478599142:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301575 (sphere): crit-area:error:197029.94269966448:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301585 (sphere): crit-area:error:197031.5807755506:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301595 (sphere): crit-area:error:197029.99324443075:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301605 (sphere): crit-area:error:197031.6342688181:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301615 (sphere): crit-area:error:197030.55478430892:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301625 (sphere): crit-area:error:197030.35032889055:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301635 (sphere): crit-area:error:197029.9907354572:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301645 (sphere): crit-area:error:197031.64930992428:13.987439442746108
+  ../demos/automotive-engine.stpZ #2473 face #301655 (sphere): crit-area:error:197030.11004794584:13.987439442775212
+  ../demos/automotive-engine.stpZ #2473 face #301665 (sphere): crit-area:error:197029.87454945137:13.987439442746108
+  ../demos/cr10-printer.stpZ #286272 face #101384 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #139720 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #397990 (bspline): crit-folds:error:58:
+  ../demos/cr10-printer.stpZ #286272 face #71925 (bspline): crit-folds:error:58:
+  ../demos/ftc-23511-decode.stpZ #153955 face #818590 (bspline): crit-folds:error:157:
+  ../demos/ftc-23511-decode.stpZ #153955 face #818594 (bspline): crit-folds:error:143:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840634 (torus): crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840709 (torus): crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154181 face #840946 (bspline): crit-folds:error:1:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842500 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842501 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842513 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842524 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842525 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154182 face #842536 (sphere): crit-turned:warn:1:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154195 face #843593 (bspline): crit-turned:warn:1:, crit-folds:error:1:
+  ../demos/ftc-23511-decode.stpZ #154195 face #843790 (torus): crit-folds:error:12:
+  ../demos/ftc-23511-decode.stpZ #154253 face #850888 (torus): crit-folds:error:387:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852811 (sphere): crit-turned:warn:1:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852822 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852823 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852836 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852849 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/ftc-23511-decode.stpZ #154268 face #852850 (sphere): crit-turned:warn:2:, crit-folds:error:2:
+  ../demos/neutron.stpZ #1623 face #77390 (bspline): crit-folds:error:2:
+  ../demos/race-car.stpZ #172374 face #1037112 (bspline): crit-folds:error:8:
+  ../demos/race-car.stpZ #173254 face #1083355 (torus): crit-folds:error:7:
+  ../demos/race-car.stpZ #173462 face #1091215 (torus): crit-folds:error:10:
+  ../demos/so101-arm.stpZ #1734 face #156589 (sphere): crit-folds:error:3:
+  ../demos/so101-arm.stpZ #1734 face #156594 (sphere): crit-folds:error:3:
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (plane): crit-area:error:15280.82458079699:20976.735140461533
+  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (plane): crit-area:error:15280.82458079699:20976.735140461682
+
+### Faces ours says are bounded by holes only (58): its surface; meshed or not; whether the fallback is asked for it
+  ../demos/automotive-engine.stpZ #2446 face #298746 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298747 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298748 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298749 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298750 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298751 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298752 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298753 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298754 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2446 face #298755 (sphere): meshed, fallback not asked
+  ../demos/automotive-engine.stpZ #2473 face #301485 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301495 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301505 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301515 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301525 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301535 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301545 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301555 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301565 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301575 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301585 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301595 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301605 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301615 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301625 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301635 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301645 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301655 (sphere): meshed, fallback asked
+  ../demos/automotive-engine.stpZ #2473 face #301665 (sphere): meshed, fallback asked
+  ../demos/race-car.stpZ #172470 face #1044626 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172470 face #1044627 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172509 face #1048655 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172509 face #1048656 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172535 face #1050723 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172535 face #1050724 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172550 face #1051362 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172550 face #1051363 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172747 face #1059582 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172747 face #1059583 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172765 face #1060464 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172765 face #1060465 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172910 face #1067265 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172910 face #1067266 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172918 face #1067457 (torus): meshed, fallback not asked
+  ../demos/race-car.stpZ #172918 face #1067458 (torus): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1170 face #15617 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1377 face #16771 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/Median_cx-fs01_bicycle.stp #1486 face #14963 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #82327 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #88094 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug24055_8MTF-75LS05.step #93397 face #89150 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug29564.stp #19 face #465 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/bug32596_abc_0_13.step #113 face #179 (revolution): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1920 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3139 face #1922 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1931 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj4_s1-ai-214.stp #3140 face #1933 (sphere): meshed, fallback not asked
+  gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp #10 face #3638 (sphere): meshed, fallback not asked
+
+failures: 6 rows in corpus_checks/coverage_heal_coarse_failures.tsv, of 6 faces failed and 0 beyond repair; by cause, class and references they agree with the tallies: yes
+ASKED: 53 rows written to corpus_checks/coverage_heal_coarse_asked.tsv

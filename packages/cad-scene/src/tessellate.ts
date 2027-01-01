@@ -46,7 +46,7 @@ export interface TessellateOptions {
    * angularDeflection is given: meshDeflections).
    */
   edgeAngularDeflection?: number;
-  /** The smallest angle asked of the triangles, radians (TessellationRequest's minAngle); default the backend's. */
+  /** The smallest angle asked of the triangles, radians (TessellationRequest's minAngle); default the target's. */
   minAngle?: number;
   /** Each part's memory budget in bytes (TessellationRequest's memoryBudget); default the backend's. */
   memoryBudget?: number;
@@ -492,6 +492,41 @@ export async function timeLimited(req: TessellationRequest, target: Target, coun
   return expected > 0 ? { ...req, timeLimit: { atLeastMs: expected * msPerTriangle, expected, msPerTriangle } } : req;
 }
 
+/** What of a part its request is made from (partRequest): its B-rep model, its analysis if healed, its origin. */
+export type RequestPart = Pick<Part, 'origin'> & { brep: Brep };
+
+/** What partRequest makes a part's request from: tessellateScene's options that reach a request. */
+export type PartRequestOptions = Pick<TessellateOptions, 'target' | 'profile' | 'linearDeflection'
+  | 'angularDeflection' | 'edgeAngularDeflection' | 'minAngle' | 'memoryBudget' | 'edges' | 'join' | 'fill'>;
+
+/**
+ * A B-rep part's request as tessellateScene sends it under `opts` (before its time limit: timeLimited): the profile's
+ * deflections, the linear one floored by the target for the part's size (deflectionFor), the target's smallest angle
+ * and meshing limits, the analysis, edges where joining, filling or `edges` asks, measures and records. A check or
+ * tool that means to mesh a part as users get it makes its request here, so the two can't drift apart.
+ */
+export function partRequest(part: RequestPart, opts: PartRequestOptions): TessellationRequest {
+  const target = resolveTarget(opts.target);
+  return requestFor(part, target, opts, deflectionFor(target, meshDeflections(opts).linearDeflection,
+    modelSize(part.brep.model)));
+}
+
+/** partRequest's request at a linear deflection already floored (`lin`: tessellateScene's, cached per model). */
+function requestFor(part: RequestPart, target: Target, opts: PartRequestOptions, lin: number):
+  TessellationRequest {
+  const { angularDeflection, edgeAngularDeflection } = meshDeflections(opts);
+  const minAngle = opts.minAngle ?? target.meshing.minAngle;
+  return {
+    format: 'cad-brep', data: new Uint8Array(part.brep.model.buffer), origin: part.origin,
+    linearDeflection: lin, angularDeflection, edgeAngularDeflection,
+    ...(minAngle !== undefined ? { minAngle } : {}),
+    ...meshingLimits(target), target, ...(opts.memoryBudget !== undefined ? { memoryBudget: opts.memoryBudget } : {}),
+    ...(part.brep.analysis ? { analysis: new Uint8Array(part.brep.analysis.buffer) } : {}),
+    edges: (opts.join ?? true) || (opts.fill ?? true) || opts.edges,
+    measures: true, records: true,
+  };
+}
+
 /**
  * Tessellate a scene's B-rep parts, `concurrency` at a time; their meshes their slots for the target. Requests carry
  * each part's B-rep model (`cad-brep`): a backend that reads another format goes behind a tessellator that writes it
@@ -502,7 +537,6 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
   const { linearDeflection, angularDeflection, edgeAngularDeflection } = meshDeflections(opts);
   const target = resolveTarget(opts.target);
   const minAngle = opts.minAngle ?? target.meshing.minAngle;
-  const limits = { ...meshingLimits(target), target };
   const params = tessellationParameters(tess.info, opts);
   const breps = (opts.parts ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
   const takes = tess.info.formats.includes('cad-brep');
@@ -530,15 +564,8 @@ export async function tessellateScene(scene: Scene, tess: Tessellator,
     return d;
   };
   // A part's request (also what 'cached' asks the tessellator about before dispatch).
-  const requestOf = (part: Part & { brep: Brep }): TessellationRequest => ({
-    format: 'cad-brep', data: new Uint8Array(part.brep.model.buffer), origin: part.origin,
-    linearDeflection: linearOf(part.brep.model), angularDeflection, edgeAngularDeflection,
-    ...(minAngle !== undefined ? { minAngle } : {}),
-    ...limits, ...(opts.memoryBudget !== undefined ? { memoryBudget: opts.memoryBudget } : {}),
-    ...(part.brep.analysis ? { analysis: new Uint8Array(part.brep.analysis.buffer) } : {}),
-    edges: join || fill || opts.edges,
-    measures: true, records: true,
-  });
+  const requestOf = (part: Part & { brep: Brep }): TessellationRequest =>
+    requestFor(part, target, opts, linearOf(part.brep.model));
   const one = async (k: number) => {
     const i = todo[k]!;
     const part = scene.parts[i]!;

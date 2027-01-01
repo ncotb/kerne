@@ -27,8 +27,8 @@
 // Usage: node corpus_checks/manufacturing_corpus.ts [list[,list...]] [max MB, default 1000]  (progress on stderr)
 //   lists: comma-separated, each reported apart, then together (default test_corpus/third_party.txt and
 //          test_corpus/demos.txt, the demo models of test_corpus/demos/pull.sh)
-//   RAW=1       the backends' own results (Tessellator.tessellate) in place of tessellateScene's meshes, for
-//               debugging a backend
+//   RAW=1       the backends' own results (Tessellator.tessellate, on tessellateScene's request: partRequest) in
+//               place of tessellateScene's meshes, for debugging a backend
 //   WORKERS=<n> workers per backend in each process (default: a third of the process's share, runner.ts)
 //   SAMPLE=<n>  triangles tested for crossing per closed shell (default 4000)
 //   CPU_MS=<ms> ours's limit per part in its worker thread's CPU time (default 120000, 4 x it in wall time the
@@ -59,10 +59,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import type { CriterionFinding, DiagnosticData, FaceRecords, Mesh, TessellationRequest, TessellationResult }
+import type { CriterionFinding, DiagnosticData, FaceRecords, Mesh, TessellationResult }
   from '../packages/cad-scene/src/index.ts';
 import { CHECK, TARGETS, checkSplitOf, faceNeighbours, fansOf, hasCode, KeyIndex, mergedIndices, MESH_PROFILES,
-  splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
+  partRequest, splitByPosition, tessellateScene, weld } from '../packages/cad-scene/src/index.ts';
 import type { BrepData } from '../packages/cad-brep/src/index.ts';
 import { wideIndices } from '../packages/cad-scene/src/index.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -612,9 +612,8 @@ export const check: FileCheck<string, Tallies> = {
     // (Each face in error's findings, per backend by face id: face.verdict's, a face's id one part's in a file.)
     const findings: Map<number, CriterionFinding[]>[] = BACKENDS.map(() => new Map());
     if (RAW) results = await Promise.all(parts.map((p) => {
-      const req: TessellationRequest = { target: TARGETS.manufacturing, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-        origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: false };
+      // (tessellateScene's request under manufacturing at PROFILE: cad-scene's partRequest.)
+      const req = partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.manufacturing, profile: PROFILE });
       return Promise.all(BACKENDS.map((b, bi) => pools[b].tessellate(req).catch((e: Error) => {
         why[bi]!.set(parts.indexOf(p), { key: errorKey(e), words: e.message });
         return undefined;

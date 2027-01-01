@@ -75,8 +75,8 @@ export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, typ
   tidyResult, type TidyRunner, tidySteps } from './tidy.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
-export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,
-  type TessellateResult, timeLimited } from './tessellate.ts';
+export { meshingLimits, partRequest, type PartRequestOptions, type RequestPart, TARGET_SLOTS, tessellateScene,
+  tessellationParameters, toMesh, type TessellateOptions, type TessellateResult, timeLimited } from './tessellate.ts';
 export { chooseFileMeshes, type FileChoice, type FileChoiceOptions, type FileJudgeOptions, judgeFileMeshes }
   from './file-choice.ts';
 export { buildMesh, type RawMesh } from './build-mesh.ts';

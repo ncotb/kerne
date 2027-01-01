@@ -1,6 +1,6 @@
 // Our own tessellator (tess-kerne) against our OCCT backend, part by part: every B-rep part of every listed file is
-// meshed from its model by both (each in a kerne-workers pool, so a hang costs only its timeout) at the medium
-// profile, and classified:
+// meshed from its model by both (each in a kerne-workers pool, so a hang costs only its timeout) as tessellateScene
+// asks under the rendering target at the medium profile (cad-scene's partRequest), and classified:
 //   - status: ours ok, failed (an error with no triangles), timed out or crashed, when OCCT meshes the part;
 //   - faces ours leaves without triangles, by our backend's status for each and its surface kind (no loops, only
 //     vertex loops where so), and those OCCT leaves too;
@@ -21,7 +21,7 @@
 // Several files at once (runner.ts: CHILDREN, MESH_WORKERS).
 import fs from 'node:fs';
 import type { TessellationRequest, TessellationResult } from '../packages/cad-scene/src/index.ts';
-import { TARGETS, edgeUsers, MESH_PROFILES, openEdges } from '../packages/cad-scene/src/index.ts';
+import { TARGETS, edgeUsers, MESH_PROFILES, openEdges, partRequest } from '../packages/cad-scene/src/index.ts';
 import { type BrepData, decode } from '../packages/cad-brep/src/index.ts';
 import { nearestParams, searchSurface } from '../packages/cad-brep/test/reference/nearest.ts';
 import { importStep } from '../packages/step-import/src/index.ts';
@@ -35,7 +35,7 @@ import { addInto, runFiles, type FileCheck } from './runner.ts';
 const EXAMPLES = 4;
 /** Triangles sampled per face for the deflection, evenly through its range. */
 const SAMPLES = 16;
-const { linearDeflection: LIN, angularDeflection: ANG } = MESH_PROFILES.medium;
+const { linearDeflection: LIN } = MESH_PROFILES.medium;
 const PLANT = process.env.PLANT ?? '';
 
 let maxBytes = 1000e6, kerne: PooledTessellator, occt: PooledTessellator;
@@ -244,9 +244,8 @@ export const check: FileCheck<undefined, Tallies> = {
       return { r, ms: performance.now() - t0 };
     };
     const results = await Promise.all(parts.map(async (p) => {
-      const req: TessellationRequest = { target: TARGETS.rendering, format: 'cad-brep',
-        data: new Uint8Array(p.brep!.model.buffer),
-        origin: p.origin, linearDeflection: LIN, angularDeflection: ANG, edges: true };
+      // (tessellateScene's request under rendering at the medium profile: cad-scene's partRequest.)
+      const req = partRequest({ origin: p.origin, brep: p.brep! }, { target: TARGETS.rendering, profile: 'medium' });
       const [a, b] = await Promise.all([run(kerne, req), run(occt, req)]);
       return { p, a, b };
     }));
