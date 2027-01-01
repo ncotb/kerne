@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import '../../cad-scene/test/host-modules.ts';
-import { identity, NO_MESH_JUDGE, type Scene, setMeshJudge, sha256 } from '@ncotb/cad-scene';
+import { identity, NO_MESH_JUDGE, RECORDS_VERSION, type Scene, setMeshJudge, sha256, type TessellatorInfo }
+  from '@ncotb/cad-scene';
 import { readContainer, writeContainer } from '@ncotb/kerne-file';
 import { isRefused, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { cube } from '../../cad-brep/test/models.ts';
@@ -12,6 +13,7 @@ import { decodeBlob } from '../src/blobs.ts';
 import { decodeWorkEvent } from '../src/client-events.ts';
 import { DEFAULT_EXPORT } from '../src/export-formats.ts';
 import { exportModel } from '../src/export-model.ts';
+import { buildOf } from '../src/pipeline.ts';
 import { defaultSettings } from '../src/settings.ts';
 import { server } from './session-server.ts';
 
@@ -193,6 +195,12 @@ test('save and load: the file carries the tree, the fragments, the parts, the sc
     const [l2] = await fine.send({ type: 'load', file: { name: 'm.kzip' } });
     const t2 = types(fine.said.get(l2!.work)!);
     assert.ok(t2.includes('mesh') && t2.includes('files'), t2.join(' '));
+    // Nor by another build: the same settings, the tessellator's version another, every part meshed.
+    const newer = server(defaultSettings('medium'), { 'm.kzip': bytes }, 0, undefined, false, new Map(), '2');
+    const [l3] = await newer.send({ type: 'load', file: { name: 'm.kzip' } });
+    assert.equal(l3!.outcome, 'done', JSON.stringify(l3!.detail));
+    const t3 = types(newer.said.get(l3!.work)!);
+    assert.ok(t3.includes('mesh') && t3.includes('files'), t3.join(' '));
     // A request that isn't a save's: failed, coded.
     const [bad] = await other.send({ type: 'save', request: { form: 'zip' } });
     assert.equal(bad!.outcome, 'failed');
@@ -345,4 +353,45 @@ test('a held part is neither judged nor chosen again: a run adding a part does i
   const said = sv.said.get(second!.work)!;
   assert.deepEqual(said.filter((e) => e.type === 'files').map((e) => e.part), [1]);
   assert.deepEqual(jobsOf(at), alone);
+});
+
+test('load: a file whose text has problems fails with the optree\'s codes and data, its text said first, nothing run',
+  async () => {
+    const { sv, lines } = await setUp(true);
+    await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+    const [saved] = await sv.send({ type: 'save', request: { name: 'm' } });
+    const c = readContainer(sv.blobs.kept.get((saved!.detail as { blob: string }).blob)!.bytes);
+    assert.ok(!('code' in c));
+    // The first import's line again at the end: its id taken.
+    const text = new TextDecoder().decode(c.text!), rows = text.split('\n');
+    const first = rows.findIndex((l) => l.startsWith('import a1 '));
+    assert.ok(first > 0);
+    const bad = text + rows[first] + '\n';
+    const at = bad.split('\n').length - 1;
+    const blobs = c.blobs.map((b) => ({ kind: b.kind, key: b.key, bytes: c.blob(b.kind, b.key) as Uint8Array }));
+    const w = writeContainer(new TextEncoder().encode(bad), blobs);
+    assert.ok(!('code' in w));
+    const other = server(defaultSettings('medium'), { 'm.kzip': joinBytes([...w]) }, 0, undefined, false, new Map());
+    const [loaded] = await other.send({ type: 'load', file: { name: 'm.kzip' } });
+    assert.equal(loaded!.outcome, 'failed');
+    const d = loaded!.detail as { code: string; problems: { code: string; data: unknown }[] };
+    assert.equal(d.code, 'parse');
+    assert.deepEqual(d.problems.map((p) => [p.code, p.data]), [['optree.repeatedId', { line: at, id: 'a1' }]]);
+    // The text said as the file has it, then nothing: no run, no scene.
+    const evs = other.said.get(loaded!.work)!;
+    assert.deepEqual(types(evs), ['tree']);
+    assert.equal(evs[0]!.text, bad);
+  });
+
+test('buildOf: the tessellator\'s name, version and mesh options (in any order), and the records\' version', () => {
+  const info: TessellatorInfo = { name: 'kerne+smlib', version: '1; fallback smlib 2', license: 'x', formats: [],
+    supportsFaceIds: true, supportsEdges: true, supportsCurves: false };
+  const b = buildOf(info);
+  assert.notEqual(buildOf({ ...info, version: '1; fallback smlib 3' }), b);
+  assert.notEqual(buildOf({ ...info, name: 'kerne+occt' }), b);
+  assert.notEqual(buildOf({ ...info, meshOptions: { capCeiling: 5 } }), b);
+  assert.notEqual(buildOf({ ...info, meshOptions: { capCeiling: 5 } }),
+    buildOf({ ...info, meshOptions: { capCeiling: 6 } }));
+  assert.equal(buildOf({ ...info, meshOptions: { a: 1, b: 2 } }), buildOf({ ...info, meshOptions: { b: 2, a: 1 } }));
+  assert.ok((JSON.parse(b) as unknown[]).includes(RECORDS_VERSION));
 });

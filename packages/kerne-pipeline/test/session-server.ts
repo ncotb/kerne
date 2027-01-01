@@ -10,9 +10,9 @@ import type { TessellationSettings } from '../src/settings.ts';
 
 /**
  * A stand-in tessellation: a triangle per request, after `delay` ms, with an edge along it where `edges`; its pool's
- * jobs run here, each kept in `jobs` (its module and export); disposals counted.
+ * jobs run here, each kept in `jobs` (its module and export); disposals counted; `version`, its info's.
  */
-export function fake(delay = 0, edges = false) {
+export function fake(delay = 0, edges = false, version = '1') {
   const disposed = { count: 0 };
   const jobs: { module: string; export: string }[] = [];
   const pool = { run: async <T>(job: { module: string; export: string }, input: unknown,
@@ -23,7 +23,7 @@ export function fake(delay = 0, edges = false) {
       input, o.onProgress ?? (() => {}));
   } };
   const tess: Tessellator = {
-    info: { name: 'fake', version: '1', license: 'MIT', formats: ['cad-brep'], supportsFaceIds: true,
+    info: { name: 'fake', version, license: 'MIT', formats: ['cad-brep'], supportsFaceIds: true,
       supportsEdges: true, supportsCurves: false },
     init: async () => {},
     dispose: () => {},
@@ -53,16 +53,17 @@ export function memoryBlobs() {
 
 /**
  * A session and its pipeline, as a server joins them: each command's events kept, its work run to its end; `sources`,
- * the bytes its host's `source` finds by SHA-256 (each ask kept in `asked`), where given; its pool's jobs in `jobs`.
+ * the bytes its host's `source` finds by SHA-256 (each ask kept in `asked`), where given; its pool's jobs in `jobs`;
+ * `version`, the stand-in tessellator's.
  */
 export function server(settings: TessellationSettings, files: Record<string, Uint8Array>, delay = 0,
-  oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>) {
+  oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>, version = '1') {
   const asked: Parameters<NonNullable<WorkHost['source']>>[0][] = [];
   const json = settings as unknown as Record<string, Json>;
   const session = new Session({ settings: json, digestEvery: 1 });
   session.join({ client: 'c', user: 'u' });
   const blobs = memoryBlobs();
-  const { tessellation, disposed, jobs } = fake(delay, edges);
+  const { tessellation, disposed, jobs } = fake(delay, edges, version);
   const pipeline = createPipeline({ tessellation, workers: 2, defaults: settings, ...(oracle ? { oracle } : {}) });
   const events: SessionEvent[] = [];
   const said = new Map<number, WorkEvent[]>();
