@@ -95,7 +95,7 @@ Every reference, each run, resolves as one of: **exact**; **carried** (with its 
 
 - **A References list:** every lost or ambiguous reference, those with the most dependents first, each with what refers to it.
 - **The old shown beside the new:** the earlier fragment drawn as a ghost (it is in the binary and the part store until dropped), the lost entity highlighted, candidates ranked.
-- **A fix is one record at the producer:** `was a1.57 a1.203` under the import says what a lost name is now; every consumer resolves through it, and the text's references are not rewritten. Accepting a suggestion writes the same record; one fix runs the matcher again seeded with it, which can settle its neighbours.
+- **A fix is an edit of every consumer:** pointing a lost name at its replacement rewrites the name in each line that holds it (operations, overrides, anchors, handles) as one edit, undone as one; the text always says directly what each line refers to. Accepting a suggestion is the same edit. Within the session, one fix runs the matcher again seeded with it, which can settle its neighbours; the pairing is not kept in the file.
 - **Bulk:** accept every suggestion that is alone for its name.
 
 ### Names the user gives
@@ -105,7 +105,7 @@ Backlog, but the design leaves room: a `handle` record naming a node or face for
 ## Steps
 
 1. **Stop the wrong matches:** `carryIds`' source tier only for the same source bytes; duplicates matched by placement, else unmatched; its counts by tier returned.
-2. **The ledger and statuses:** kerne-optree's executor resolving references to a status; `anchor` and `was` records in the text; the run's report by class.
+2. **The ledger and statuses:** kerne-optree's executor resolving references to a status; `anchor` records in the text, the edit that points every reference to one name at another; the run's report by class.
 3. **The node matcher:** tiers 2 to 5, with planted-bug tests and a corpus check on pairs of revisions (the corpus has the same models exported by several systems, and `as1` in many).
 4. **A load without the binary** through the matcher and the anchors.
 5. **Faces and edges:** the part-level matcher, in the pool's workers; references below a part carried.
@@ -118,7 +118,7 @@ Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer
 ## Decisions for the user
 
 1. **Decided (the user, 2027-01-01): the text carries anchors,** so a load without the binary goes through the matcher. Not taken: the ledger only in the binary, such a load failing the imports whose numbers were carried (simpler and never ambiguous, but the text no complete copy of the file).
-2. A fix recorded at the producer (`was`), or as an edit of each consumer.
+2. **Decided (the user, 2027-01-01): a fix is an edit of each consumer,** every line naming the lost entity rewritten in one edit. Not taken: a record at the producer (`was a1.57 a1.203`) that every consumer resolves through (one line per fix and the pairing kept for later reimports, but references indirect and chains to collapse).
 3. A tie: unmatched with suggestions (proposed), or the best candidate taken and flagged.
 4. Faces and edges of a revised part: the new part's rows keep the file's ids and references go through the ledger, or the rows are renumbered to the earlier ids.
 5. How much of steps 5 to 7 is in this plan's first pass.
