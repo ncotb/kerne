@@ -48,6 +48,40 @@ struct Projection {
   bool given = false;
 };
 
+/** A face's loops as geom2d takes them, with what was made on the way (faceLoops, whose file comment says how). */
+struct FaceLoops {
+  int32_t status = 0;
+  const Surface* surface = nullptr;
+  std::vector<Loop2> loops;    // one per edge loop, in the face's order
+  std::vector<int> loopIndex;  // each one's index among the face's loops
+  std::vector<double> travel;  // per piece of its edge loops, in order: the p-curve's parameters where it starts, ends
+  std::vector<int> pieceCoedge;  // per piece, its coedge (one coedge two pieces where its use wraps: useRange)
+  int faceLoops = 0;
+  Periods periods;
+  double tol3 = 0;
+  int ownRanges = 0;  // coedges whose p-curve range is the p-curve's own (useRange), not its curve's
+  int projected = 0;  // coedges without a p-curve, their edge's curve projected (projection())
+  int offDomain = 0;  // of those, coedges whose p-curve lies wholly off the surface's domain (pcurveOffDomain)
+  // Of those, the ones whose p-curve is the feet's though not within the edge's tolerance (offSurfaceLimit): their
+  // curve off the surface (invalidModel), or no fit within it (noConvergence); the worst such deviation.
+  int offSurface = 0, unconverged = 0;
+  double placedError = 0;
+  std::vector<std::unique_ptr<Curve>> bridges;  // the joints' segments (faceLoops), which loops' pieces point to
+};
+
+/** A face's loops kept (Entry::keptLoops): the face and the 3D tolerance asked (faceLoops' tol3d, 0 for none). */
+struct KeptLoops {
+  int32_t face;
+  double tol3d;
+  FaceLoops loops;
+};
+
+/**
+ * The faces' loops an entry keeps, the most recently asked last. The healer asks several of the face API's questions
+ * of one face in turn, mostly with no other face between, some a few dozen faces apart: this many catches those.
+ */
+constexpr size_t KEPT_LOOPS = 32;
+
 struct Entry {
   uint8_t* buffer;
   Model model;
@@ -70,6 +104,15 @@ struct Entry {
   std::vector<std::array<double, 2>> edgeT;
   /** Coedge projections made (projectCoedge's runs that reached projectCurve), for tests and profiles. */
   int32_t projections = 0;
+  /**
+   * The faces' loops last made (faceLoops), at most KEPT_LOOPS, the most recently asked last (a linear scan finds one):
+   * cleared by every call that changes what they'd be (cg_model_options, cg_model_deflection,
+   * cg_model_give_projections). The loops point into the entry's curves, surfaces and projections, and into their own
+   * bridges, so they stay valid as the list moves them.
+   */
+  std::vector<KeptLoops> keptLoops;
+  /** The faces' loops made (faceLoops' runs past the kept ones), for tests and profiles. */
+  int32_t faceLoopsMade = 0;
   /** cg_model_options: the face API projects coedges without p-curves; the deflection of the mesh its caller makes. */
   bool project = true;
   double deflection = 0;
@@ -124,7 +167,7 @@ void put(double* out, const Box3& b) {
 extern "C" {
 
 /** The format's version of this API, for the TypeScript layer to check. */
-int32_t cg_api_version() { return 7; }
+int32_t cg_api_version() { return 8; }
 
 /**
  * A model from `size` bytes at `buffer` (from malloc; owned by the model from now on, freed by cg_model_free or
@@ -446,7 +489,8 @@ int32_t cg_surface_invert(int32_t h, int32_t row, const double* points, int32_t 
 // or their projections (below; vertex loops have none and are left out of nest2, their parents -1); its periods and
 // pole lines are its surface's as it closes in fact (closeInFact at the face's tolerance, tolerance.h's rule): its
 // periods, a finite direction's width where it closes in fact, and its singularities' poles and apexes. Joints
-// meeting in 3D within its tolerance are bridged (faceLoops). The tolerance in (u, v) at a point is the 3D one
+// meeting in 3D within its tolerance are bridged (faceLoops), and the loops kept for the calls that follow on the
+// face (Entry::keptLoops). The tolerance in (u, v) at a point is the 3D one
 // divided by the largest stretch of the first fundamental form there (sqrt of its largest eigenvalue), so
 // every (u, v) step within it is within the 3D one: a thin cylinder's u and a large plane's coordinates each get
 // their own. The 3D tolerance is the caller's where given (tol3d > 0), else the face's (tolerance.h: the part's
@@ -479,26 +523,6 @@ int32_t cg_surface_invert(int32_t h, int32_t row, const double* points, int32_t 
 namespace {
 
 constexpr int32_t FACE_NO_PCURVE = 100, FACE_NO_RANGE = 101, FACE_RANGE_OFF = 102, FACE_PROJECTION_FAILED = 103;
-
-struct FaceLoops {
-  int32_t status = 0;
-  const Surface* surface = nullptr;
-  std::vector<Loop2> loops;    // one per edge loop, in the face's order
-  std::vector<int> loopIndex;  // each one's index among the face's loops
-  std::vector<double> travel;  // per piece of its edge loops, in order: the p-curve's parameters where it starts, ends
-  std::vector<int> pieceCoedge;  // per piece, its coedge (one coedge two pieces where its use wraps: useRange)
-  int faceLoops = 0;
-  Periods periods;
-  double tol3 = 0;
-  int ownRanges = 0;  // coedges whose p-curve range is the p-curve's own (useRange), not its curve's
-  int projected = 0;  // coedges without a p-curve, their edge's curve projected (projection())
-  int offDomain = 0;  // of those, coedges whose p-curve lies wholly off the surface's domain (pcurveOffDomain)
-  // Of those, the ones whose p-curve is the feet's though not within the edge's tolerance (offSurfaceLimit): their
-  // curve off the surface (invalidModel), or no fit within it (noConvergence); the worst such deviation.
-  int offSurface = 0, unconverged = 0;
-  double placedError = 0;
-  std::vector<std::unique_ptr<Curve>> bridges;  // the joints' segments (faceLoops), which loops' pieces point to
-};
 
 /** A straight segment in (u, v) from a to b on [0, 1]: a bridge across a joint (faceLoops). */
 class Bridge final : public Curve {
@@ -1013,13 +1037,9 @@ void putProjection(const Pcurve& p, bool twin, double t0, double t1, const doubl
 
 double uvTolerance(const FaceLoops& f, Vec2 p);
 
-FaceLoops faceLoops(int32_t h, int32_t face, double tol3d) {
+/** The face's loops made afresh (faceLoops): e a live entry, face one of its faces. */
+FaceLoops makeFaceLoops(Entry* e, int32_t h, int32_t face, double tol3d) {
   FaceLoops out;
-  Entry* e = entry(h);
-  if (!e || face < 0 || face >= e->model.faces()) {
-    out.status = static_cast<int32_t>(Status::invalidModel);
-    return out;
-  }
   const Model& m = e->model;
   Status s;
   double tol = e->tols.face(face);
@@ -1170,6 +1190,32 @@ FaceLoops faceLoops(int32_t h, int32_t face, double tol3d) {
   return out;
 }
 
+/**
+ * The face's loops at tol3d (the file comment's rules), kept (Entry::keptLoops) or made: valid until the next call of
+ * this or of what clears the kept ones. For a bad handle or face, loops whose status says so.
+ */
+const FaceLoops& faceLoops(int32_t h, int32_t face, double tol3d) {
+  Entry* e = entry(h);
+  if (!e || face < 0 || face >= e->model.faces()) {
+    thread_local FaceLoops invalid;
+    invalid.status = static_cast<int32_t>(Status::invalidModel);
+    return invalid;
+  }
+  std::vector<KeptLoops>& kept = e->keptLoops;
+  // (Every tol3d not above 0, NaN among them, takes the face's own tolerance: kept as 0, so one finds another.)
+  if (!(tol3d > 0)) tol3d = 0;
+  for (size_t i = kept.size(); i-- > 0;)
+    if (kept[i].face == face && kept[i].tol3d == tol3d) {
+      std::rotate(kept.begin() + i, kept.begin() + i + 1, kept.end());
+      return kept.back().loops;
+    }
+  FaceLoops made = makeFaceLoops(e, h, face, tol3d);
+  e->faceLoopsMade++;
+  if (kept.size() >= KEPT_LOOPS) kept.erase(kept.begin());
+  kept.push_back({face, tol3d, std::move(made)});
+  return kept.back().loops;
+}
+
 /** The 3D tolerance in (u, v) at a point: tol3 over the first fundamental form's largest stretch. */
 double uvTolerance(const FaceLoops& f, Vec2 p) {
   SurfacePoint q;
@@ -1205,7 +1251,7 @@ extern "C" {
  * p-curve that lies wholly off the surface's domain (11 values: out holds at least 11).
  */
 int32_t cg_face_info(int32_t h, int32_t face, double tol3d, double* out) {
-  FaceLoops f = faceLoops(h, face, tol3d);
+  const FaceLoops& f = faceLoops(h, face, tol3d);
   if (f.status) return f.status;
   out[0] = f.tol3, out[1] = f.periods.u, out[2] = f.periods.v, out[3] = static_cast<double>(f.loops.size());
   scratch.clear();
@@ -1249,7 +1295,7 @@ int32_t cg_face_closure(int32_t h, int32_t face, double* out) {
  * Returns 0, or the face's status (cg_face_info's).
  */
 int32_t cg_face_sense(int32_t h, int32_t face, int32_t* out) {
-  FaceLoops f = faceLoops(h, face, 0);
+  const FaceLoops& f = faceLoops(h, face, 0);
   if (f.status) return f.status;
   const Entry* e = entry(h);
   const Model& m = e->model;
@@ -1349,7 +1395,7 @@ int32_t cg_edge_params(int32_t h, int32_t edge, double* out) {
  */
 int32_t cg_face_classify(int32_t h, int32_t face, const double* uv, int32_t n, double tol3d, uint8_t* sides,
   uint8_t* status, double* tolUv) {
-  FaceLoops f = faceLoops(h, face, tol3d);
+  const FaceLoops& f = faceLoops(h, face, tol3d);
   if (f.status) return f.status;
   std::vector<Vec2> p(n);
   for (int32_t i = 0; i < n; i++) p[i] = {uv[2 * i], uv[2 * i + 1]}, tolUv[i] = uvTolerance(f, p[i]);
@@ -1367,7 +1413,7 @@ int32_t cg_face_classify(int32_t h, int32_t face, const double* uv, int32_t n, d
  * on the boundary (1) or inside the face.
  */
 int32_t cg_face_creases(int32_t h, int32_t face, double minAngle, double tol3d) {
-  FaceLoops f = faceLoops(h, face, tol3d);
+  const FaceLoops& f = faceLoops(h, face, tol3d);
   scratch.clear();
   if (f.status) return -f.status;
   // The loops' box in (u, v), from their pieces at 17 points each.
@@ -1404,7 +1450,7 @@ int32_t cg_face_creases(int32_t h, int32_t face, double minAngle, double tol3d) 
  * face's status. The face is on each piece's left in (u, v).
  */
 int32_t cg_face_pieces(int32_t h, int32_t face) {
-  FaceLoops f = faceLoops(h, face, 0);
+  const FaceLoops& f = faceLoops(h, face, 0);
   if (f.status) return -f.status;
   scratch.clear();
   for (size_t i = 0; i < f.pieceCoedge.size(); i++) {
@@ -1418,7 +1464,7 @@ int32_t cg_face_pieces(int32_t h, int32_t face) {
  * vertex loops) into parents (the face's loop count of them), nest2's status into status[0].
  */
 int32_t cg_face_nest(int32_t h, int32_t face, double tol3d, int32_t* parents, uint8_t* status) {
-  FaceLoops f = faceLoops(h, face, tol3d);
+  const FaceLoops& f = faceLoops(h, face, tol3d);
   if (f.status) return f.status;
   for (int i = 0; i < f.faceLoops; i++) parents[i] = -1;
   Status s;
@@ -1446,7 +1492,7 @@ struct SurfaceLift : Lift {
  * tolerance, the 3D one over the surface's greatest stretch at one point, only finds them.
  */
 int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_t* counts, uint8_t* status) {
-  FaceLoops f = faceLoops(h, face, tol3d);
+  const FaceLoops& f = faceLoops(h, face, tol3d);
   if (f.status) return f.status;
   counts[0] = counts[1] = counts[2] = 0;
   scratch.clear();
@@ -1468,6 +1514,9 @@ int32_t cg_face_self(int32_t h, int32_t face, int32_t loop, double tol3d, int32_
 
 /** The coedge projections the model's face API has made (each kept one once, each other tolerance's every call). */
 int32_t cg_model_projections(int32_t h) { return entry(h) ? entry(h)->projections : -1; }
+
+/** The faces' loops the model's face API has made (each face and 3D tolerance once while kept: Entry::keptLoops). */
+int32_t cg_model_face_loops_made(int32_t h) { return entry(h) ? entry(h)->faceLoopsMade : -1; }
 
 /**
  * Projections made elsewhere for this model's coedges without p-curves (by another module's copy of the model, as
@@ -1495,6 +1544,7 @@ int32_t cg_model_give_projections(int32_t h, const double* data, int32_t n) {
     e->givenRecords[c].assign(data + body, data + body + len);
     kept++;
   }
+  e->keptLoops.clear();
   return kept;
 }
 
@@ -1519,6 +1569,7 @@ int32_t cg_model_options(int32_t h, int32_t flags) {
   Entry* e = entry(h);
   if (!e) return static_cast<int32_t>(Status::invalidModel);
   e->project = (flags & 1) == 0;
+  e->keptLoops.clear();
   return 0;
 }
 
@@ -1530,6 +1581,7 @@ int32_t cg_model_deflection(int32_t h, double deflection) {
   Entry* e = entry(h);
   if (!e || !(deflection >= 0)) return static_cast<int32_t>(Status::invalidModel);
   e->deflection = deflection;
+  e->keptLoops.clear();
   return 0;
 }
 

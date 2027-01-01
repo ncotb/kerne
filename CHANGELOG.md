@@ -6,6 +6,8 @@
 
 - **Healing's `loopsReversed`** (cad-heal, on by default; `HEAL_VERSION` 58): a face's loop that alone uses its edges the same way as its neighbours do, beside a loop of the face that agrees with its neighbours, is reversed, the face's sense kept (`heal.loopsReversed`, the analysis's `face.turned` bit 16), before orientShells' loops step, which turned the neighbours and then flipped the face. ec_exhaust-A's two flanges now heal to their true area (15,322 mm^2, not the outline plus the hole) and their shell faces out.
 
+- **cad-geom keeps a face's loops** for the face API's questions that follow (the last 32 by face and tolerance, per model; `faceLoopsMade` counts those made; API version 8): healing's passes ask several questions of one face in turn, and each made them afresh. Healing's `loopSense` asks a face's placed error only where a use is past the part's and its edge's tolerance. Healed models are unchanged.
+
 ## 0.6.0 (2026-12-31)
 
 Tagged `V0.6.0` and published to npm (`@ncotb`, 0.6.0). Breaking changes for a caller written against 0.5.0 are marked **B**.

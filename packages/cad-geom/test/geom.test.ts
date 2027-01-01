@@ -1388,6 +1388,83 @@ test('init(): a plain call after one with options answers that module, waiting f
   assert.notEqual(await c.init({ runAs: 'wasm' }), after);
 });
 
+test('faces: each face\'s loops kept for the questions that follow, by face and tolerance, the most recently asked '
+  + 'kept longest, made again after what changes them', { skip }, async () => {
+  const module = await init();
+  const made = (g: Geometry) => g.faceLoopsMade();
+  using g = new Geometry(module, liftedSide(0.01, 2e-4));
+  assert.equal(made(g), 0);
+  const own = g.faceInfo(0);
+  assert.equal(own.status, 'ok');
+  assert.equal(made(g), 1);
+  // Every question of the face at its own tolerance (none given, 0, negative) takes those loops, and answers as a
+  // model asked only that question does.
+  const asked: [string, (h: Geometry) => unknown][] = [['faceInfo 0', (h) => h.faceInfo(0, 0)],
+    ['faceInfo -1', (h) => h.faceInfo(0, -1)], ['facePieces', (h) => h.facePieces(0)],
+    ['classifyOnFace', (h) => h.classifyOnFace(0, [0.5, 0.5, 2, 0.5])], ['faceSense', (h) => h.faceSense(0, 1)],
+    ['nestFace', (h) => h.nestFace(0, 1)], ['selfIntersectFace', (h) => h.selfIntersectFace(0, 0)],
+    ['faceCreases', (h) => h.faceCreases(0, 0.1)]];
+  for (const [name, ask] of asked) {
+    using h = new Geometry(module, liftedSide(0.01, 2e-4));
+    assert.deepEqual(ask(g), ask(h), name);
+    assert.equal(made(h), 1, name);
+  }
+  assert.equal(made(g), 1);
+  // Another tolerance: made, and its own (the tolerance it answers with the one asked).
+  const at = (k: number) => 1e-3 * (k + 1);
+  assert.equal(g.faceInfo(0, at(0)).tolerance, at(0));
+  assert.equal(g.classifyOnFace(0, [0.5, 0.5], at(0)).status, 'ok');
+  assert.equal(made(g), 2);
+  // 32 kept: 30 more tolerances, then the face's own asked again (kept, so asked last), then one more: the oldest
+  // (at(0)) goes, not the own one.
+  for (let k = 1; k <= 30; k++) assert.equal(g.faceInfo(0, at(k)).tolerance, at(k));
+  assert.equal(made(g), 32);
+  assert.deepEqual(g.faceInfo(0), own);
+  assert.equal(made(g), 32);
+  g.faceInfo(0, at(31));
+  assert.equal(made(g), 33);
+  assert.deepEqual(g.faceInfo(0), own);
+  assert.equal(g.faceInfo(0, at(30)).tolerance, at(30));
+  assert.equal(made(g), 33);
+  assert.equal(g.faceInfo(0, at(0)).tolerance, at(0));
+  assert.equal(made(g), 34);
+  // A face that isn't one: refused, nothing made.
+  assert.equal(g.faceInfo(1).status, 'invalidModel');
+  assert.equal(made(g), 34);
+  // Projection turned off: made again, the face now without p-curves; on again, as first.
+  g.setProjectMissingPcurves(false);
+  assert.equal(g.faceInfo(0).status, 'noPcurve');
+  g.setProjectMissingPcurves(true);
+  assert.deepEqual(g.faceInfo(0), own);
+  assert.equal(made(g), 36);
+  // A deflection: made again, the edge now placed within 10 x it where its own tolerance refuses it.
+  {
+    using h = new Geometry(module, liftedSide(0.01, 1e-5));
+    assert.equal(h.faceInfo(0).status, 'pcurveProjectionFailed');
+    h.setDeflection(0.002);
+    assert.equal(h.faceInfo(0).status, 'ok');
+    assert.equal(made(h), 2);
+  }
+  // Projections given (as cad-oracle gives them: no method here) where projection is off: made again, the face
+  // now with them.
+  const records: number[] = [];
+  for (let c = 0; c < 4; c++) {
+    const r = g.projectionRecord(c);
+    assert.ok(r instanceof Float64Array, `coedge ${c}`);
+    for (const x of r) records.push(x);
+  }
+  {
+    using h = new Geometry(module, liftedSide(0.01, 2e-4));
+    h.setProjectMissingPcurves(false);
+    assert.equal(h.faceInfo(0).status, 'noPcurve');
+    const handle = (h as unknown as { handle: number }).handle;
+    assert.equal(module.core.call('model_give_projections', handle, { in: new Float64Array(records) },
+      records.length), 4);
+    assert.equal(h.faceInfo(0).status, 'ok');
+    assert.equal(made(h), 2);
+  }
+});
+
 test('a module this layer doesn\'t speak to: GeometryError \'module\', with the function it lacks or its version',
   async () => {
   // (Fake glue over an empty wasm module: no build needed.)
