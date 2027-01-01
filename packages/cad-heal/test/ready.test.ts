@@ -122,6 +122,17 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
   } });
   assert.deepEqual(said(s), [100, ['heal.failed', { timeoutMs: 9, cpu: true, last: 'step' }, 101],
     ['heal.failed', { timeoutMs: 8, cpu: false }, 102], 103]);
+  // A job that threw: the pool's code, the job, and the code of what it threw where it had one.
+  const t = healTestScene();
+  await healScene(t, { healer: async (req) => {
+    if (req.source!.id === 101) throw new PoolError('no module', 'jobFailed', { job: 'healJob',
+      thrownCode: 'ERR_MODULE_NOT_FOUND' });
+    if (req.source!.id === 102) throw new PoolError('lost', 'workerLost', { job: 'healJob' });
+    return ok(req);
+  } });
+  assert.deepEqual(said(t), [100, ['heal.failed', { error: 'no module', pool: 'jobFailed', job: 'healJob',
+    thrown: { code: 'ERR_MODULE_NOT_FOUND' } }, 101], ['heal.failed', { error: 'lost', pool: 'workerLost',
+    job: 'healJob' }, 102], 103]);
 });
 
 test('poolHealer: each part\'s job run with its meter, limits and progress', async () => {

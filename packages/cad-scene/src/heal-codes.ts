@@ -270,10 +270,11 @@ export interface HealDiagnosticData {
   'heal.tolerancesGrown': { growths: HealGrowth[]; factor: number; errorRatio: number; sizeShare: number;
     size: number; gapFloor: number; growers: string[]; afterTopology?: boolean };
   /**
-   * Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job), or its job ran
-   * out of time (`timeoutMs`; `cpu`: of CPU time; `last`: where it was said to be): the model as imported.
+   * Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job, `thrown` the
+   * code of what the job threw where it had one, as a missing module's), or its job ran out of time (`timeoutMs`;
+   * `cpu`: of CPU time; `last`: where it was said to be): the model as imported.
    */
-  'heal.failed': { error: string; pool?: PoolErrorCode; job?: string }
+  'heal.failed': { error: string; pool?: PoolErrorCode; job?: string; thrown?: { code: string } }
     | { timeoutMs: number; cpu: boolean; last?: string };
 }
 

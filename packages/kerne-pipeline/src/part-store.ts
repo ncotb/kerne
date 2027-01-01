@@ -4,8 +4,10 @@
 // into it: put() gives back the part with its geometry the stored one. In memory; an entry's bytes (entryBytes) are
 // what a file saves under its key. Wall times (Part.work, Brep.healMs) are never part of an entry or a key.
 
+import { BrepFormatError, openAnalysis, openBrep } from '@ncotb/cad-brep';
 import { sha256, type Brep, type Mesh, type Part, type Vec3 } from '@ncotb/cad-scene';
-import { encodeBlob } from './blobs.ts';
+import { BlobError, decodeBlob, encodeBlob } from './blobs.ts';
+import { type FragmentProblem, fragmentProblem, isFragmentProblem } from './fragment-codes.ts';
 import { SLOTS } from './mesh-lending.ts';
 
 /** A stored part's geometry. */
@@ -39,6 +41,48 @@ export function entryBytes(g: StoredGeometry): Uint8Array {
   const { brep, ...rest } = g;
   return encodeBlob({ ...rest, ...(brep ? { brep: { ...brep, model: new Uint8Array(brep.model.buffer),
     ...(brep.analysis ? { analysis: new Uint8Array(brep.analysis.buffer) } : {}) } } : {}) });
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+  && !Array.isArray(v) && !ArrayBuffer.isView(v);
+
+/**
+ * A geometry from its entry's bytes (entryBytes' inverse: the B-rep's model and analysis opened from their bytes), or
+ * what's wrong with them (`fragment.badBytes`). The model and analysis are checked as openBrep and openAnalysis check,
+ * by their headers, not their content.
+ */
+export function decodeEntry(bytes: Uint8Array): StoredGeometry | FragmentProblem {
+  const bad = (fault: 'shape' | 'model' | 'analysis' | BlobError['code']) =>
+    fragmentProblem('fragment.badBytes', { what: 'entry', fault });
+  let v: unknown;
+  try {
+    v = decodeBlob(bytes);
+  } catch (e) {
+    if (e instanceof BlobError) return bad(e.code);
+    throw e;
+  }
+  if (!isRecord(v) || !Array.isArray(v.origin) || v.origin.length !== 3
+    || (v.meshesFromFile !== undefined && !Array.isArray(v.meshesFromFile))) return bad('shape');
+  const g = v as unknown as StoredGeometry;
+  if (v.brep === undefined) return g;
+  const b = v.brep;
+  if (!isRecord(b) || !(b.model instanceof Uint8Array)
+    || (b.analysis !== undefined && !(b.analysis instanceof Uint8Array))) return bad('shape');
+  const opened = <T>(open: () => T, fault: 'model' | 'analysis'): T | FragmentProblem => {
+    try {
+      return open();
+    } catch (e) {
+      if (e instanceof BrepFormatError) return bad(fault);
+      throw e;
+    }
+  };
+  const model = opened(() => openBrep(b.model as Uint8Array), 'model');
+  if ('code' in model && typeof model.code === 'string') return model as FragmentProblem;
+  const analysis = b.analysis === undefined ? undefined : opened(() => openAnalysis(b.analysis as Uint8Array),
+    'analysis');
+  if (analysis && 'code' in analysis && typeof analysis.code === 'string') return analysis as FragmentProblem;
+  return { ...g, brep: { ...(b as unknown as StoredGeometry['brep'])!, model: model as Brep['model'],
+    ...(analysis ? { analysis: analysis as NonNullable<Brep['analysis']> } : {}) } };
 }
 
 const hex = (b: Uint8Array) => {
@@ -95,6 +139,31 @@ export class PartStore {
   /** The geometry stored under a key. */
   get(key: string): StoredGeometry | undefined {
     return this.entries.get(key)?.geometry;
+  }
+
+  /** The bytes of the geometry stored under a key (entryBytes), what a file saves under it. */
+  entry(key: string): Uint8Array | undefined {
+    const e = this.entries.get(key);
+    return e ? entryBytes(e.geometry) : undefined;
+  }
+
+  /**
+   * An entry's bytes, decoded (decodeEntry) and kept under `key`, as a file's are read back; a key held already keeps
+   * what it holds. With `verify`, the bytes' SHA-256 must be the key (`fragment.keyMismatch` where it isn't); without,
+   * the key is taken as given. Its problem where the bytes aren't an entry's.
+   */
+  async load(key: string, bytes: Uint8Array, o: { verify?: boolean } = {}): Promise<StoredGeometry | FragmentProblem> {
+    if (o.verify) {
+      const actual = hex(await sha256(bytes as BufferSource));
+      if (actual !== key) return fragmentProblem('fragment.keyMismatch', { key, actual });
+    }
+    const held = this.entries.get(key);
+    if (held) return held.geometry;
+    const g = decodeEntry(bytes);
+    if (isFragmentProblem(g)) return g;
+    this.entries.set(key, { geometry: g, bytes: bytes.length });
+    this.total += bytes.length;
+    return g;
   }
 
   /** The keys, in the order they were first put. */

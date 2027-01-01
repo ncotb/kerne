@@ -8,6 +8,8 @@ export * from './export-formats.ts';
 export * from './export-model.ts';
 export * from './edge-chains.ts';
 export * from './fragment.ts';
+export * from './fragment-bytes.ts';
+export * from './fragment-codes.ts';
 export * from './hidden.ts';
 export * from './import-op.ts';
 export * from './mesh-lending.ts';

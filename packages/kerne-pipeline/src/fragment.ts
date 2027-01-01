@@ -5,8 +5,8 @@
 // that match (carryIds), so names that later operations hold keep naming the same things.
 
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
-import { coded, type Diagnostic, floatPositions, keepDefinitions, type Scene, sceneNodes,
-  segmentsOf } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, floatPositions, hasCode, keepDefinitions, type PoolErrorCode, type Scene,
+  sceneNodes, segmentsOf } from '@ncotb/cad-scene';
 import { importModel, type ModelInput, withImportChoices } from '@ncotb/importers';
 import { graftRunner, isProblem, leaves, type Operation, type Optree, problem, type Problem,
   type Runner } from '@ncotb/kerne-optree';
@@ -197,26 +197,56 @@ export function detectEdges(scene: Scene, p: Pick<ImportParams, 'edges'>): numbe
   return work;
 }
 
+/** An import's fragment: its scene, its parts' geometry the part store's, and each part's key there. */
+export interface Fragment {
+  /** What the import made. */
+  scene: Scene;
+  /** The store key of each part's geometry, by part (PartStore.put's): what a file saves a part under. */
+  partKeys: string[];
+  /**
+   * The parts (by index, sorted) whose healing failed for reasons that may pass (a time limit, a lost worker), their
+   * models as imported and their heal.failed diagnostics in the scene: healRest heals them again on request.
+   */
+  unhealed: number[];
+}
+
 /** Why an import's fragment couldn't be made, of the kinds a caller tells apart. */
 export type FragmentErrorCode =
   /** The import heals and its source has parts with B-reps, but no pool was given to heal them in. */
-  | 'noPool';
+  | 'noPool'
+  /**
+   * Healing failed for the host's reasons, not the parts': a healing job that threw (healing says a part's problems
+   * as diagnostics, so a throw is a module missing or a bug) or a worker refusing its build. `data` names the parts.
+   */
+  | 'healingFailed';
+
+/** A FragmentError's data, by its code. */
+export interface FragmentErrorData {
+  /** (Nothing beside the code.) */
+  noPool: Record<string, never>;
+  /** The parts (by index) whose healing failed so, and the pool's codes for it, each once. */
+  healingFailed: { parts: number[]; pool: PoolErrorCode[] };
+}
 
 /** An import's fragment that couldn't be made, of a known kind. */
-export class FragmentError extends Error {
+export class FragmentError<C extends FragmentErrorCode = FragmentErrorCode> extends Error {
   /** Its kind. */
-  readonly code: FragmentErrorCode;
-  constructor(code: FragmentErrorCode, message: string) {
+  readonly code: C;
+  /** What it's about. */
+  readonly data: FragmentErrorData[C];
+  constructor(code: C, data: FragmentErrorData[C], message: string) {
     super(message);
     this.name = 'FragmentError';
     this.code = code;
+    this.data = data;
   }
 }
+
 
 /** Where an import makes its fragment: the pool healing runs in, and what it's told. */
 export interface FragmentOptions {
   /** The pool healing runs in: needed where the import heals and its source has B-reps. */
-  pool?: Pick<KernePoolBase, 'run'>;
+  pool?: HealPool;
   /** How many parts heal at once. */
   workers?: number;
   /** The part store its parts go into. */
@@ -231,16 +261,69 @@ export interface FragmentOptions {
   cancelled?: () => boolean;
 }
 
+/** The pool healing runs in. */
+type HealPool = Pick<KernePoolBase, 'run'>;
+
+/** The pool's codes for a part's healing failing that are the host's, not the part's: no fragment is made. */
+const HOST_FAILURES: readonly PoolErrorCode[] = ['jobFailed', 'buildRefused'];
+
+/**
+ * The scene's parts (`parts` only, where given) healed in the pool as the import asks, with healing's diagnostics
+ * and the parts left unhealed for reasons that may pass (a time limit, a lost worker: the host's load or memory, the
+ * part's size), sorted; undefined where `cancelled` stopped it.
+ * @throws FragmentError (`healingFailed`) where healing failed for the host's reasons.
+ */
+async function healOf(scene: Scene, p: Pick<ImportParams, 'heal'>, o: FragmentOptions & { pool: HealPool },
+  parts?: readonly number[]): Promise<{ diagnostics: Diagnostic[]; unhealed: number[] } | undefined> {
+  const healFixes = Object.fromEntries(HEAL_FIXES.map((f) => [f, !p.heal.off.includes(f)])) as
+    Record<(typeof HEAL_FIXES)[number], boolean>;
+  const { diagnostics } = await healIn(scene, { heal: true, healFixes, healFit: p.heal.fit }, o.pool,
+    Math.max(1, o.workers ?? 1), o.emit ?? (() => {}), o.cancelled ?? (() => false), undefined, parts);
+  // (Healing stops between parts: those after it as imported.)
+  if (o.cancelled?.()) return undefined;
+  // (A part's own failure (a trap) is said and kept; one that may pass, said and listed; the host's leaves nothing.)
+  const partOf = partsBySource(scene);
+  const host: number[] = [], pool: PoolErrorCode[] = [], unhealed: number[] = [];
+  for (const d of diagnostics) {
+    if (!hasCode(d, 'heal.failed')) continue;
+    const i = d.source ? partOf.get(sourceKey(d.source)) : undefined;
+    const code = 'pool' in d.data ? d.data.pool : undefined;
+    if (code && HOST_FAILURES.includes(code)) {
+      if (i !== undefined) host.push(i);
+      if (!pool.includes(code)) pool.push(code);
+    } else if (i !== undefined && ('timeoutMs' in d.data || code === 'workerLost')) unhealed.push(i);
+  }
+  if (pool.length) {
+    throw new FragmentError('healingFailed', { parts: host.sort((a, b) => a - b), pool },
+      `healing failed for the host's reasons (${pool.join(', ')}) on ${host.length} parts`);
+  }
+  return { diagnostics, unhealed: unhealed.sort((a, b) => a - b) };
+}
+
+/** A source's key, for matching diagnostics to parts. */
+const sourceKey = (s: { format: string; id: number }) => `${s.format}:${s.id}`;
+
+/** Each part's index by its first source (diagnostics name a part by it). */
+function partsBySource(scene: Scene): Map<string, number> {
+  const out = new Map<string, number>();
+  scene.parts.forEach((part, i) => {
+    const s = part.sources[0];
+    if (s) out.set(sourceKey(s), i);
+  });
+  return out;
+}
+
 /**
  * Makes an import's fragment from its source's bytes: read under its options, what it takes taken, healed (in the
  * pool) as it asks, edges found where the source has none, its ids carried over from `earlier`, its parts put in the
  * store (their geometry the store's). Its diagnostics are the scene's (importing's, healing's, taking's). Undefined
  * where `cancelled` stopped it: what a fragment's key says is all done, or there's none.
- * @throws OpenError (`noSubtree`) where the subtree it takes isn't in the source; FragmentError (`noPool`) where it
- * heals B-reps and has no pool; whatever the importer throws.
+ * @throws OpenError (`noSubtree`) where the subtree it takes isn't in the source; FragmentError: `noPool` where it
+ * heals B-reps and has no pool, `healingFailed` where healing failed for the host's reasons; whatever the importer
+ * throws.
  */
 export async function importFragment(input: ModelInput, p: ImportParams, o: FragmentOptions):
-  Promise<Scene | undefined> {
+  Promise<Fragment | undefined> {
   const r = p.reading;
   const opts = withImportChoices({ dropDegenerate: r.dropDegenerate, repairNestedEdges: r.repairNestedEdges,
     creaseAngle: r.creaseAngle }, { step: { heal: { heal: false }, ...(r.encoding ? { encoding: r.encoding } : {}),
@@ -252,42 +335,79 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
   if (o.cancelled?.()) return undefined;
   // (Never a fragment left unhealed under a key that says healed; nor healing on this thread.)
   if (p.heal.on && !o.pool && scene.parts.some((part) => part.brep)) {
-    throw new FragmentError('noPool', 'an import that heals B-reps needs a pool to heal them in');
+    throw new FragmentError('noPool', {}, 'an import that heals B-reps needs a pool to heal them in');
   }
+  let unhealed: number[] = [];
   if (p.heal.on && o.pool) {
-    const healFixes = Object.fromEntries(HEAL_FIXES.map((f) => [f, !p.heal.off.includes(f)])) as
-      Record<(typeof HEAL_FIXES)[number], boolean>;
-    const { diagnostics } = await healIn(scene, { heal: true, healFixes, healFit: p.heal.fit }, o.pool,
-      Math.max(1, o.workers ?? 1), o.emit ?? (() => {}), o.cancelled ?? (() => false));
-    for (const d of diagnostics) scene.diagnostics.push(d);
-    // (Healing stops between parts: those after it as imported.)
-    if (o.cancelled?.()) return undefined;
+    const healed = await healOf(scene, p, o as FragmentOptions & { pool: HealPool });
+    if (!healed) return undefined;
+    unhealed = healed.unhealed;
+    for (const d of healed.diagnostics) scene.diagnostics.push(d);
   }
   detectEdges(scene, p);
   if (o.earlier) carryIds(scene, o.earlier);
-  for (let i = 0; i < scene.parts.length; i++) scene.parts[i] = (await o.store.put(scene.parts[i]!)).part;
-  return scene;
+  const partKeys: string[] = [];
+  for (let i = 0; i < scene.parts.length; i++) {
+    const { part, key } = await o.store.put(scene.parts[i]!);
+    scene.parts[i] = part;
+    partKeys.push(key);
+  }
+  return { scene, partKeys, unhealed };
+}
+
+/**
+ * The fragment with its unhealed parts healed again in the pool, as the import asks: those healed now put in the
+ * store (their keys the new geometry's), dropped from `unhealed`, their heal.failed diagnostics replaced by this
+ * run's; ids and the other parts as they were. A new fragment, for the caller to keep under the same key; the one
+ * given is left as it is. Undefined where `cancelled` stopped it. Its `unhealed` those still left.
+ * @throws FragmentError (`healingFailed`) where healing failed for the host's reasons.
+ */
+export async function healRest(fragment: Fragment, p: Pick<ImportParams, 'heal'>,
+  o: Omit<FragmentOptions, 'earlier' | 'onProgress'> & { pool: HealPool }): Promise<Fragment | undefined> {
+  if (!fragment.unhealed.length || !p.heal.on) return fragment;
+  const todo = fragment.unhealed;
+  // (Their B-reps copied: healing sets a model on its part's B-rep, and the stored one is shared.)
+  const parts = fragment.scene.parts.map((part, i) => (todo.includes(i) && part.brep
+    ? { ...part, brep: { ...part.brep } } : part));
+  const scene: Scene = { ...fragment.scene, parts, diagnostics: [...fragment.scene.diagnostics] };
+  const healed = await healOf(scene, p, o, todo);
+  if (!healed) return undefined;
+  const again = new Set(todo.map((i) => scene.parts[i]!.sources[0]).filter((x) => x !== undefined).map(sourceKey));
+  scene.diagnostics = scene.diagnostics.filter((d) => !(hasCode(d, 'heal.failed') && d.source
+    && again.has(sourceKey(d.source))));
+  for (const d of healed.diagnostics) scene.diagnostics.push(d);
+  const partKeys = [...fragment.partKeys];
+  for (const i of todo) {
+    if (healed.unhealed.includes(i)) {
+      scene.parts[i] = fragment.scene.parts[i]!;
+      continue;
+    }
+    const { part, key } = await o.store.put(scene.parts[i]!);
+    scene.parts[i] = part;
+    partKeys[i] = key;
+  }
+  return { scene, partKeys, unhealed: healed.unhealed };
 }
 
 /** The fragments at hand, by their keys. */
 export class Fragments {
-  private byKey = new Map<string, Scene>();
+  private byKey = new Map<string, Fragment>();
   /** Each import's last fragment, by its operation id: the earlier one carryIds reads when it's made again. */
-  private byOperation = new Map<string, Scene>();
+  private byOperation = new Map<string, Fragment>();
 
   /** The fragment of a key. */
-  get(key: string): Scene | undefined {
+  get(key: string): Fragment | undefined {
     return this.byKey.get(key);
   }
 
   /** Keeps a fragment under its key, as `operation`'s latest. */
-  set(key: string, fragment: Scene, operation?: string): void {
+  set(key: string, fragment: Fragment, operation?: string): void {
     this.byKey.set(key, fragment);
     if (operation !== undefined) this.byOperation.set(operation, fragment);
   }
 
   /** The latest fragment made for an operation. */
-  latest(operation: string): Scene | undefined {
+  latest(operation: string): Fragment | undefined {
     return this.byOperation.get(operation);
   }
 
@@ -335,7 +455,7 @@ export function importRunner(fragments: Fragments, keys: ReadonlyMap<string, { p
       const why = failures.get(op.id)?.why ?? 'notImported';
       return problem('optree.notReady', { operation: op.id, type: op.type, why });
     }
-    return { fragment: f, under: k.params.under, placement: k.params.placement };
+    return { fragment: f.scene, under: k.params.under, placement: k.params.placement };
   });
   return (op, context) => {
     const failed = failures.get(op.id);
@@ -370,7 +490,7 @@ export async function prepareImports(tree: Optree, fragments: Fragments,
       continue;
     }
     try {
-      const earlier = fragments.latest(op.id);
+      const earlier = fragments.latest(op.id)?.scene;
       const f = await importFragment(input, k.params, { ...o, ...(earlier ? { earlier } : {}) });
       // (Stopped: nothing kept, nothing said; made when prepared again.)
       if (!f) break;

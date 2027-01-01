@@ -4,11 +4,12 @@
 // occurrence of asm 10; the roots top 11 and asm 12; the root part b 13; nextId 14.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { giveSceneIds, hasCode, identity, type Scene, sceneNodes, sceneProblems } from '@ncotb/cad-scene';
+import { giveSceneIds, hasCode, identity, PoolError, type PoolErrorCode, type Scene, sceneNodes, sceneProblems }
+  from '@ncotb/cad-scene';
 import { Executor, isProblem, parseOptree } from '@ncotb/kerne-optree';
 import { placedScene } from '../../cad-scene/test/unplaced.ts';
-import { carryIds, detectEdges, FragmentError, Fragments, importFragment, importKeys, importRunner, type ModelEvent,
-  PartStore, partsLackingMesh, prepareImports, takeOf } from '../src/index.ts';
+import { carryIds, detectEdges, type Fragment, FragmentError, Fragments, healRest, importFragment, importKeys,
+  importRunner, type ModelEvent, PartStore, partsLackingMesh, prepareImports, takeOf } from '../src/index.ts';
 
 const ids = (s: Scene) => [...sceneNodes(s)].map((n) => n.node.id);
 const names = (s: Scene) => ({ parts: s.parts.map((p) => p.name), components: s.components.map((c) => c.name) });
@@ -181,8 +182,11 @@ test('a fragment from a file: imported, edges found, parts in the store; made ag
   const k = keys.get('a1')!;
   assert.ok(!isProblem(k));
   const store = new PartStore();
-  const f = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, k.params, { store }))!;
+  const made = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, k.params, { store }))!;
+  const f = made.scene;
   assert.equal(f.parts.length, 1);
+  // Each part's key the store's.
+  assert.deepEqual(made.partKeys, [...store.keys()]);
   // The tet's six edges, each a polyline of its two corners (every corner has three: no chain passes one), sharp.
   const m = f.parts[0]!.meshesFromFile![0]!, ep = m.edgePositions!;
   assert.deepEqual(m.edges!.map((e) => [e.kind, e.source, e.count]), Array(6).fill(['shared', null, 2]));
@@ -193,18 +197,21 @@ test('a fragment from a file: imported, edges found, parts in the store; made ag
   assert.equal(store.size, 1);
   assert.equal(f.parts[0]!.work, undefined);
   // The same geometry again: one entry, the mesh the store's.
-  const g = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, k.params, { store, earlier: f }))!;
+  const again = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, k.params,
+    { store, earlier: f }))!;
+  const g = again.scene;
+  assert.deepEqual(again.partKeys, made.partKeys);
   assert.equal(store.size, 1);
   assert.equal(g.parts[0]!.meshesFromFile![0], f.parts[0]!.meshesFromFile![0]);
   assert.deepEqual(ids(g), ids(f));
   // Found once: the mesh has its edges now. Edges off: none found.
   assert.equal(detectEdges(f, { edges: { angle: 30, grid: 0.001 } }), 0);
   const bare = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, { ...k.params, edges: 'off' },
-    { store: new PartStore() }))!;
+    { store: new PartStore() }))!.scene;
   assert.equal(bare.parts[0]!.meshesFromFile![0]!.edges, undefined);
   // A part with a B-rep: its file meshes left without.
   const withModel = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, k.params,
-    { store: new PartStore() }))!;
+    { store: new PartStore() }))!.scene;
   const mesh = withModel.parts[0]!.meshesFromFile![0]!;
   delete mesh.edges;
   delete mesh.edgePositions;
@@ -300,7 +307,7 @@ test('a fragment stopped keeps nothing, said by nothing; prepared again, made wh
     assert.equal(asked, stopAt);
     assert.deepEqual([[...fragments.keys()], fragments.latest('a1'), failed.size, store.size], [[], undefined, 0, 0]);
     await prepareImports(t, fragments, keys, open, { store, ...(pool ? { pool } : {}) });
-    const made: Scene = fragments.get(k.key)!;
+    const made: Scene = fragments.get(k.key)!.scene;
     assert.equal(made.parts[0]!.meshesFromFile![0]!.edges!.length, 6);
     assert.equal(store.size, 1);
   }
@@ -320,7 +327,7 @@ test('a fragment stopped keeps nothing, said by nothing; prepared again, made wh
     emit: (e: ModelEvent) => void (e.type === 'healed' && healed++), cancelled: () => healed > 0 });
   assert.equal(stopped, undefined);
   assert.equal(store.size, 0);
-  const whole = (await importFragment(input, k.params, { pool: here, workers: 2, store }))!;
+  const whole = (await importFragment(input, k.params, { pool: here, workers: 2, store }))!.scene;
   assert.equal(whole.parts.length, 4);
   assert.ok(whole.parts.every((p) => p.brep?.analysis), 'every part healed');
   assert.equal(store.size, 4);
@@ -343,7 +350,88 @@ test('healing B-reps without a pool: refused (noPool), a failure prepareImports 
   assert.ok(errors.length === 1 && errors[0] instanceof FragmentError && errors[0].code === 'noPool');
   assert.equal(fragments.get(k.key), undefined);
   // Healing off: nothing to heal, made as imported.
-  const off = (await importFragment(input, { ...k.params, heal: { ...k.params.heal, on: false } }, { store }))!;
+  const off = (await importFragment(input, { ...k.params, heal: { ...k.params.heal, on: false } },
+    { store }))!.scene;
   assert.equal(off.parts.length, 4);
   assert.ok(off.parts.every((p) => p.brep && !p.brep.analysis), 'none healed');
+});
+
+test('healing failed for the host (a job that threw, a build refused): refused, nothing kept; a part\'s own failure '
+  + '(a trap) said and kept; one that may pass (a time limit, a lost worker) said, kept and listed unhealed; '
+  + 'healRest heals those again', async () => {
+  const keys = await importKeys(tree([`import a1 "h.step" size=1 sha256=${HASH}`]));
+  const k = keys.get('a1')!;
+  assert.ok(!isProblem(k));
+  const input = await healStep();
+  // A pool whose second healing job fails with `code`, the others healed here.
+  const failing = (code: PoolErrorCode) => {
+    let n = 0;
+    return { run: async <T>(job: { module: string; export: string }, req: unknown, o?: object): Promise<T> => {
+      if (++n === 2) {
+        throw new PoolError('failed', code, { job: job.export, ...(code === 'jobFailed'
+          ? { thrownCode: 'ERR_MODULE_NOT_FOUND' } : code === 'timeout' ? { timeoutMs: 9 } : {}) });
+      }
+      return here.run<T>(job, req, o);
+    } };
+  };
+  for (const code of ['jobFailed', 'buildRefused'] as const) {
+    const store = new PartStore();
+    await assert.rejects(importFragment(input, k.params, { pool: failing(code), workers: 1, store }),
+      (e) => e instanceof FragmentError && e.code === 'healingFailed'
+        && (e as FragmentError<'healingFailed'>).data.pool.join() === code
+        && (e as FragmentError<'healingFailed'>).data.parts.length === 1, code);
+    assert.equal(store.size, 0, code);
+  }
+  const failedOf = (s: Scene) => s.diagnostics.filter((d) => hasCode(d, 'heal.failed'));
+  const unhealedOf = (s: Scene) => s.parts.flatMap((p, i) => (p.brep?.analysis ? [] : [i]));
+  for (const code of ['trap', 'workerLost', 'timeout'] as const) {
+    const store = new PartStore();
+    const f: Fragment = (await importFragment(input, k.params, { pool: failing(code), workers: 1, store }))!;
+    const failed = failedOf(f.scene);
+    assert.equal(failed.length, 1, code);
+    assert.equal(code === 'timeout' ? (failed[0]!.data as { timeoutMs: number }).timeoutMs
+      : (failed[0]!.data as { pool?: string }).pool, code === 'timeout' ? 9 : code);
+    const left = unhealedOf(f.scene);
+    assert.equal(left.length, 1, code);
+    assert.deepEqual(f.unhealed, code === 'trap' ? [] : left, code);
+    assert.equal(store.size, 4, code);
+    if (code === 'trap') continue;
+    const [i] = left as [number];
+    const before = f.scene.parts[i]!, key = f.partKeys[i]!;
+    // Healed again, failing again: still unhealed, said once, nothing new stored.
+    const again: Fragment = (await healRest(f, k.params, { pool: { run: async () => {
+      throw new PoolError('failed', code, { job: 'healJob', ...(code === 'timeout' ? { timeoutMs: 9 } : {}) });
+    } }, workers: 1, store }))!;
+    assert.deepEqual([again.unhealed, failedOf(again.scene).length, store.size, again.partKeys[i]],
+      [[i], 1, 4, key], code);
+    assert.equal(again.scene.parts[i], before, code);
+    // Healed: stored under a new key, no longer unhealed nor said to have failed; ids and the others as they were.
+    const healed: Fragment = (await healRest(f, k.params, { pool: here, workers: 1, store }))!;
+    assert.deepEqual(healed.unhealed, []);
+    assert.ok(healed.scene.parts[i]!.brep!.analysis);
+    assert.notEqual(healed.partKeys[i], key);
+    assert.equal(store.get(healed.partKeys[i]!)!.brep, healed.scene.parts[i]!.brep);
+    assert.equal(store.size, 5);
+    assert.deepEqual(failedOf(healed.scene), []);
+    assert.deepEqual(ids(healed.scene), ids(f.scene));
+    for (let j = 0; j < 4; j++) if (j !== i) assert.equal(healed.scene.parts[j], f.scene.parts[j]);
+    // The fragment given, and what the store held, as they were.
+    assert.equal(f.scene.parts[i], before);
+    assert.ok(!before.brep!.analysis && !store.get(key)!.brep!.analysis);
+    assert.deepEqual([f.unhealed, failedOf(f.scene).length], [[i], 1]);
+    // Stopped: none.
+    assert.equal(await healRest(f, k.params, { pool: here, workers: 1, store, cancelled: () => true }), undefined);
+    // Nothing unhealed: the fragment as it is.
+    assert.equal(await healRest(healed, k.params, { pool: here, store }), healed);
+  }
+  // A fragment with parts unhealed is at hand: prepared again, not made again.
+  const fragments = new Fragments();
+  const once = tree([`import a1 "h.step" size=1 sha256=${HASH}`]);
+  const made: string[] = [];
+  await prepareImports(once, fragments, keys, async (p) => (made.push(p.source.name), input),
+    { pool: failing('timeout'), workers: 1, store: new PartStore() });
+  assert.equal(fragments.get(k.key)!.unhealed.length, 1);
+  await prepareImports(once, fragments, keys, async (p) => (made.push(p.source.name), input),
+    { pool: here, store: new PartStore() });
+  assert.deepEqual(made, ['h.step']);
 });

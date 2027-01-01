@@ -1085,7 +1085,8 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
         // (A timeout says its limit and where healing was; a lost worker or a job's own error, its message.)
         const why = poolErrorIs(e, 'timeout', 'cpuTimeout') ? { timeoutMs: e.timeoutMs!, cpu: e.code === 'cpuTimeout',
           ...(e.lastProgress ? { last: e.lastProgress.message } : {}) } : { error: `${(e as Error).message ?? e}`,
-            ...(e instanceof PoolError ? { pool: e.code, ...(e.job !== undefined ? { job: e.job } : {}) } : {}) };
+            ...(e instanceof PoolError ? { pool: e.code, ...(e.job !== undefined ? { job: e.job } : {}),
+              ...(e.thrownCode !== undefined ? { thrown: { code: e.thrownCode } } : {}) } : {}) };
         said[k] = [{ ...coded('warning', 'heal.failed', why), ...(source ? { source } : {}) }];
         onPart?.(++done, parts.length);
         onReady?.(i);
