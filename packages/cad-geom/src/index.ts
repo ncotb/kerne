@@ -103,7 +103,7 @@ export class GeometryError<C extends GeometryErrorCode = GeometryErrorCode> exte
 }
 
 /** The module's C API version this layer speaks (cg_api_version). */
-const API_VERSION = 7;
+const API_VERSION = 8;
 
 
 /** Emscripten's module factory: the default export of the JavaScript glue built with the module. */
@@ -1066,6 +1066,14 @@ export class Geometry {
   /** The coedge projections this model's face API has made: each at its edge's tolerance once, others every call. */
   projectionsMade(): number {
     return this.fn('model_projections')(this.live()) as number;
+  }
+
+  /**
+   * The faces' loops this model's face API has made: the face API keeps the loops of the faces last asked (by face
+   * and tol3d) for the questions that follow, and makes them again after setProjectMissingPcurves or setDeflection.
+   */
+  faceLoopsMade(): number {
+    return this.fn('model_face_loops_made')(this.live()) as number;
   }
 
   /**
