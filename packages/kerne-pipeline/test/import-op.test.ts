@@ -124,3 +124,34 @@ test('the fragment key: what shapes the fragment only', async () => {
   assert.notEqual(await fragmentKey(p, { importer: 2, heal: 57 }), await fragmentKey(p, { importer: 1, heal: 57 }));
   assert.notEqual(await fragmentKey(p, { importer: 1, heal: 58 }), await fragmentKey(p, { importer: 1, heal: 57 }));
 });
+
+test('resources: the files beside the source, by name and hash, sorted; in the key, where there are any', async () => {
+  const [A, B] = ['cd'.repeat(32), 'ef'.repeat(32)];
+  const base = `import a1 "m.gltf" size=1 sha256=${HASH}`;
+  // Read in any order, held sorted by name; written after sha256, sorted.
+  const p = params(`${base} resources=(("z.bin" ${A}) ("a.png" ${B}))`);
+  assert.deepEqual(p.source.resources, [{ name: 'a.png', sha256: B }, { name: 'z.bin', sha256: A }]);
+  const text = printOptree({ version: 1, nextId: 2, records: [], nodes: [encodeImport('a1', p, 1)] },
+    { order: () => IMPORT_KEY_ORDER });
+  assert.ok(text.includes(`sha256=${HASH} resources=(("a.png" ${B}) ("z.bin" ${A}))`), text);
+  assert.deepEqual(decodeImport(parseOptree(text).optree.nodes[0] as Operation, 1), p);
+  // None, or an empty list: left out, read and written.
+  assert.equal(params(base).source.resources, undefined);
+  assert.equal(params(`${base} resources=()`).source.resources, undefined);
+  assert.ok(!encodeImport('a1', params(base), 1).named.some(([k]) => k === 'resources'));
+  // What isn't a list of (name hash) pairs, each name once.
+  assert.deepEqual(fault(`${base} resources="x"`), ['resources', 'unknown']);
+  assert.deepEqual(fault(`${base} resources=((x ${A}))`), ['resources', 'notString']);
+  assert.deepEqual(fault(`${base} resources=(("x"))`), ['resources', 'notString']);
+  assert.deepEqual(fault(`${base} resources=(("x" abc))`), ['resources', 'unknown']);
+  assert.deepEqual(fault(`${base} resources=(("x" ${A}) ("x" ${B}))`), ['resources', 'conflict']);
+  // The key: none and an empty list alike; each name and hash shapes it, their order doesn't.
+  const k = async (r: string) => fragmentKey(params(`${base}${r}`));
+  const none = await k('');
+  assert.equal(await k(' resources=()'), none);
+  const two = await k(` resources=(("a.png" ${B}) ("z.bin" ${A}))`);
+  assert.equal(await k(` resources=(("z.bin" ${A}) ("a.png" ${B}))`), two);
+  const keys = new Set([none, two, await k(` resources=(("a.png" ${B}))`),
+    await k(` resources=(("a.png" ${A}) ("z.bin" ${A}))`), await k(` resources=(("b.png" ${B}) ("z.bin" ${A}))`)]);
+  assert.equal(keys.size, 5);
+});

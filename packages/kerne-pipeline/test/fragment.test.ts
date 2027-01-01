@@ -435,3 +435,22 @@ test('healing failed for the host (a job that threw, a build refused): refused, 
     { pool: here, store: new PartStore() });
   assert.deepEqual(made, ['h.step']);
 });
+
+test('Fragments.replace: the new fragment under the key and as the latest of each operation the old one was', () => {
+  const f = (n: string): Fragment => ({ scene: { ...placedScene(), properties: { n } }, partKeys: [], unhealed: [] });
+  const [x, y, z, w] = [f('x'), f('y'), f('z'), f('w')];
+  const t = new Fragments();
+  t.set('k', x, 'a1');
+  t.set('k', x, 'a2');
+  t.set('j', z, 'a3');
+  // a4's latest another fragment under the same key, made before: left as it is.
+  t.set('k', w, 'a4');
+  t.set('k', x);
+  t.replace('k', y);
+  assert.equal(t.get('k'), y);
+  assert.deepEqual(['a1', 'a2', 'a3', 'a4'].map((o) => t.latest(o)), [y, y, z, w]);
+  // A key not held: set, no operation's latest changed.
+  t.replace('q', x);
+  assert.equal(t.get('q'), x);
+  assert.equal(t.latest('a1'), y);
+});

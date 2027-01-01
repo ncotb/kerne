@@ -77,6 +77,7 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
     [{ kind: 'asOcct' }, 'presentation style by context read as its occurrence\'s style, as OCCT writes them'],
   ],
   'import.namesUnmatched': [[{ names: ['bolt', 'a b'] }, 'no part or component named "bolt", "a b" to take']],
+  'import.failed': [[{ operation: 'a3', error: 'no pool', code: 'noPool' }, 'import a3 couldn\'t be made: no pool']],
   'import.emptyAssemblies': [[{ count: 1, ids: [] }, 'an empty assembly (nothing drawn beneath) left out'],
     [{ count: 2, ids: [4, 9] }, '2 empty assemblies (nothing drawn beneath) left out (#4, #9)'],
     [{ count: 3, ids: [] }, '3 empty assemblies (nothing drawn beneath) left out']],

@@ -1,7 +1,7 @@
 // The `import` operation of an optree (kerne-optree): its parameters, read from and written to its line, the defaults
 // of each format version, and its fragment's key. Its line (one line; folded here):
 //
-//   import a1 "bracket.step" [url="https://..."] size=<bytes> sha256=<hex>
+//   import a1 "bracket.step" [url="https://..."] size=<bytes> sha256=<hex> [resources=(("<name>" <hex>) ...)]
 //     [subtree="<path in the source>" | take=parts | take=definitions | only=("<name>" ...)]
 //     [under=<component>] [t=(x y z)] [r=(ax ay az degrees)]
 //     [heal=off] [heal-off=(<fix> ...)] [heal-fit=<mm>]
@@ -19,6 +19,14 @@ import { list, num, numberOf, type Operation, type Placement, printRef, problem,
   type Under, type Value, type ValueFault, word } from '@ncotb/kerne-optree';
 import { TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
 import { EDGE_ANGLE, EDGE_GRID_MM, type EdgeDetection } from './edges.ts';
+
+/** A file an import's source names beside it: its name as the source names it, and its SHA-256 (hex). */
+export interface ImportResource {
+  /** Its name, as the source names it. */
+  name: string;
+  /** Its SHA-256, hex. */
+  sha256: string;
+}
 
 /** What an import takes of its source. */
 export type Take = { kind: 'all' } | { kind: 'subtree'; path: string } | { kind: 'parts' } | { kind: 'definitions' }
@@ -48,8 +56,11 @@ export interface ImportReading {
 
 /** An import's parameters. */
 export interface ImportParams {
-  /** The source: its name, where it was fetched from, its size and SHA-256 (hex). */
-  source: { name: string; url?: string; size: number; sha256: string };
+  /**
+   * The source: its name, where it was fetched from, its size and SHA-256 (hex); `resources`, the files it names
+   * beside it (a .gltf's buffers, an OBJ's materials), each by its name and SHA-256, sorted by name, absent where none.
+   */
+  source: { name: string; url?: string; size: number; sha256: string; resources?: ImportResource[] };
   /** What is taken of it. */
   take: Take;
   /** The component its fragment goes under, or the root. */
@@ -79,8 +90,9 @@ export const IMPORT_DEFAULTS: { readonly [version: number]: Readonly<ImportDefau
 };
 
 /** The order an import's keys are written in (kerne-optree's printOptree `order`). */
-export const IMPORT_KEY_ORDER: readonly string[] = ['url', 'size', 'sha256', 'subtree', 'take', 'only', 'under', 't',
-  'r', 'heal', 'heal-off', 'heal-fit', 'drop-degenerate', 'repair-nested-edges', 'crease', 'encoding', 'edges', 'keep'];
+export const IMPORT_KEY_ORDER: readonly string[] = ['url', 'size', 'sha256', 'resources', 'subtree', 'take', 'only',
+  'under', 't', 'r', 'heal', 'heal-off', 'heal-fit', 'drop-degenerate', 'repair-nested-edges', 'crease', 'encoding',
+  'edges', 'keep'];
 
 type Reader = { op: Operation; used: Set<string>; fault?: Problem };
 
@@ -119,6 +131,22 @@ function flagAt(r: Reader, k: string, fallback: boolean): boolean {
   return bad(r, k, 'unknown') ?? fallback;
 }
 
+/** An import's resources: a list of (name hash) pairs, each name once; sorted by name. */
+function resourcesAt(r: Reader, v: Value | undefined): ImportResource[] | undefined {
+  if (v === undefined) return undefined;
+  if (v.kind !== 'list') return bad(r, 'resources', 'unknown');
+  const out: ImportResource[] = [];
+  for (const item of v.items) {
+    const [n, h] = item.kind === 'list' && item.items.length === 2 ? item.items : [];
+    if (n?.kind !== 'string') return bad(r, 'resources', 'notString');
+    if (h?.kind !== 'word' || !/^[0-9a-f]{64}$/.test(h.text)) return bad(r, 'resources', 'unknown');
+    out.push({ name: n.text, sha256: h.text });
+  }
+  out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  for (let i = 1; i < out.length; i++) if (out[i]!.name === out[i - 1]!.name) return bad(r, 'resources', 'conflict');
+  return out;
+}
+
 /**
  * An import's parameters read from its operation under a format version's defaults, or the problem
  * (`optree.badOperation`) where its values are not an import's.
@@ -136,6 +164,7 @@ export function decodeImport(op: Operation, version: number): ImportParams | Pro
   else if (!(Number.isSafeInteger(size) && size >= 0)) bad(r, 'size', 'notNumber');
   if (hash === undefined) bad(r, 'sha256', 'missing');
   else if (hash.kind !== 'word' || !/^[0-9a-f]{64}$/.test(hash.text)) bad(r, 'sha256', 'unknown');
+  const resources = resourcesAt(r, key(r, 'resources'));
   // What is taken: one of subtree, take, only.
   const subtree = key(r, 'subtree'), takeV = key(r, 'take'), only = key(r, 'only');
   let take: Take = d.take;
@@ -207,10 +236,14 @@ export function decodeImport(op: Operation, version: number): ImportParams | Pro
   for (const [k] of op.named) if (!r.used.has(k)) bad(r, k, 'unknown');
   if (r.fault) return r.fault;
   return { source: { name: name!, ...(url !== undefined ? { url } : {}), size: size!,
-    sha256: (hash as { text: string }).text }, take, under, placement, heal: { on, off, fit }, reading, edges, keep };
+    sha256: (hash as { text: string }).text, ...(resources?.length ? { resources } : {}) }, take, under, placement,
+    heal: { on, off, fit }, reading, edges, keep };
 }
 
 const numbers = (ns: readonly number[]): Value => list(ns.map(num));
+/** Resources sorted by name (a copy). */
+const resourcesSorted = (rs: readonly ImportResource[] | undefined): ImportResource[] =>
+  [...rs ?? []].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length
   && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
@@ -225,6 +258,8 @@ export function encodeImport(id: string, p: ImportParams, version: number, suppr
   const named: [string, Value][] = [];
   if (p.source.url !== undefined) named.push(['url', str(p.source.url)]);
   named.push(['size', num(p.source.size)], ['sha256', word(p.source.sha256)]);
+  const res = resourcesSorted(p.source.resources);
+  if (res.length) named.push(['resources', list(res.map((x) => list([str(x.name), word(x.sha256)])))]);
   const t = p.take;
   if (t.kind === 'subtree') named.push(['subtree', str(t.path)]);
   else if (t.kind === 'parts' || t.kind === 'definitions') named.push(['take', word(t.kind)]);
@@ -268,8 +303,9 @@ export const FRAGMENT_VERSIONS: Readonly<FragmentVersions> = Object.freeze({ imp
   heal: HEAL_VERSION });
 
 /**
- * An import's fragment key: SHA-256 in hex over what shapes the fragment, in one canonical form: the source's hash,
- * what is taken (names to take sorted, each once), healing's options (its fixes sorted), the importers' choices,
+ * An import's fragment key: SHA-256 in hex over what shapes the fragment, in one canonical form: the source's hash
+ * and its resources' (by name, sorted; none written where there are none, so such a key is as it always was), what
+ * is taken (names to take sorted, each once), healing's options (its fixes sorted), the importers' choices,
  * edge detection's, and the importers' and healing's versions. Not the operation's id, where it goes (`under`, the
  * placement), `keep`, nor the source's name, URL or size: an import copied or placed elsewhere grafts the same
  * fragment.
@@ -277,7 +313,9 @@ export const FRAGMENT_VERSIONS: Readonly<FragmentVersions> = Object.freeze({ imp
 export async function fragmentKey(p: ImportParams, versions: FragmentVersions = FRAGMENT_VERSIONS): Promise<string> {
   // (Names to take as a set: their order and repeats take the same definitions.)
   const take = p.take.kind === 'only' ? { kind: 'only', names: [...new Set(p.take.names)].sort() } : p.take;
-  const canonical = JSON.stringify({ sha256: p.source.sha256, take,
+  const res = resourcesSorted(p.source.resources);
+  const canonical = JSON.stringify({ sha256: p.source.sha256,
+    ...(res.length ? { resources: res.map((x) => [x.name, x.sha256]) } : {}), take,
     heal: { on: p.heal.on, off: [...p.heal.off].sort(), fit: p.heal.fit },
     reading: { dropDegenerate: p.reading.dropDegenerate, repairNestedEdges: p.reading.repairNestedEdges,
       creaseAngle: p.reading.creaseAngle, encoding: p.reading.encoding ?? 'auto' },

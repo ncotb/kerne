@@ -4,6 +4,7 @@
 
 import { parentPort, workerData } from 'node:worker_threads';
 import { sha256 } from '@ncotb/cad-scene';
+import { parseOptree } from '@ncotb/kerne-optree';
 import { emptyShared, type Json, type Shared, type WorkHost } from '@ncotb/kerne-session';
 import { defaultWorkers, KernePool, oracleHere } from '@ncotb/kerne-workers';
 import { createPipeline, type PipelineOptions } from './pipeline.ts';
@@ -35,9 +36,14 @@ const ask = (m: (id: number) => FromWorker, transfer: ArrayBuffer[] = []) => new
 
 /** The work's host: its state the snapshot sent with its start. */
 function hostOf(work: number, snapshot: SharedSnapshot): WorkHost {
-  const shared: Shared = { ...emptyShared(), settings: new Map(snapshot.settings), detection: snapshot.detection,
-    overrides: new Map(snapshot.overrides) };
+  const shared: Shared = { ...emptyShared(), optree: parseOptree(snapshot.optree).optree,
+    settings: new Map(snapshot.settings), detection: snapshot.detection, overrides: new Map(snapshot.overrides) };
   return {
+    ...(snapshot.source ? { async source(named: Parameters<NonNullable<WorkHost['source']>>[0]) {
+      const r = await ask((id) => ({ t: 'source', work, id, named }));
+      if (r.t !== 'source' || r.error) throw uncrossed(r.t === 'source' && r.error ? r.error : { message: 'no reply' });
+      return r.bytes;
+    } } : {}),
     shared,
     say: (event) => send({ t: 'say', work, event }),
     blobs: {
@@ -82,7 +88,8 @@ try {
         pipeline.stop(m.work);
         return;
       case 'read':
-      case 'put': {
+      case 'put':
+      case 'source': {
         const w = waiting.get(m.id);
         waiting.delete(m.id);
         w?.resolve(m);

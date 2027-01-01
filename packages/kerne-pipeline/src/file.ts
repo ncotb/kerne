@@ -3,7 +3,8 @@
 //
 //   fragment/<fragment key>   an import's fragment (fragmentBytes), its parts named by their keys
 //   part/<geometry key>       a part's geometry (the part store's entry)
-//   source/<sha256>           an import's source file's bytes, where the import keeps it
+//   source/<sha256>           an import's source file's bytes, and each file beside it its line names
+//                             (`resources`), where the import keeps them
 //
 // A save writes only what the tree's imports use; other kinds found in a loaded file are the caller's to carry.
 
@@ -18,7 +19,7 @@ import { fragmentBytes, fragmentFrom } from './fragment-bytes.ts';
 import { isFragmentProblem } from './fragment-codes.ts';
 import { Fragments } from './fragment.ts';
 import { decodeImport, fragmentKey, FRAGMENT_VERSIONS, type FragmentVersions, IMPORT_KEY_ORDER,
-  type ImportParams } from './import-op.ts';
+  type ImportParams, type ImportResource } from './import-op.ts';
 import { PartStore } from './part-store.ts';
 
 /** The kind of an import's fragment's blob, keyed by its fragment key. */
@@ -95,11 +96,16 @@ export async function saveFile(tree: Optree, fragments: Fragments, store: PartSt
       }
     }
     if (!params.keep) continue;
-    const hash = params.source.sha256, bytes = o.source?.(hash);
-    if (!bytes) notes.push(fileNote('save.noSource', { operation, sha256: hash }));
-    else if (!seen.has(`s ${hash}`)) {
-      seen.add(`s ${hash}`);
-      sources.push({ kind: SOURCE_KIND, key: hash, bytes });
+    const kept = [{ sha256: params.source.sha256 }, ...(params.source.resources ?? [])];
+    for (const x of kept) {
+      const bytes = o.source?.(x.sha256);
+      if (!bytes) {
+        notes.push(fileNote('save.noSource', { operation, sha256: x.sha256,
+          ...('name' in x ? { resource: x.name } : {}) }));
+      } else if (!seen.has(`s ${x.sha256}`)) {
+        seen.add(`s ${x.sha256}`);
+        sources.push({ kind: SOURCE_KIND, key: x.sha256, bytes });
+      }
     }
   }
   return { text, blobs: frags.concat(parts, sources), notes };
@@ -196,22 +202,44 @@ export async function loadFile(bytes: FileBytes, o: LoadOptions = {}): Promise<L
 /**
  * How prepareImports opens an import's source: the kept one (`kept`, by its SHA-256: a loaded file's `source`),
  * else what `elsewhere` finds (the file or URL the import names), used only where its SHA-256 is the import's; a
- * source that has changed is noted (`load.sourceChanged`) and not used. The format is the source name's
- * extension's; a name with none this reads gives undefined.
+ * source that has changed is noted (`load.sourceChanged`) and not used. Each file its line names beside it
+ * (`resources`) the same: kept, else among what `elsewhere` gave, else what `resource` finds, each by its name and
+ * SHA-256; one missing or changed leaves the import without a source, as a missing source does. A line naming none
+ * takes what `elsewhere` gave beside the source as it is. The format is the source name's extension's; a name with
+ * none this reads gives undefined.
  */
 export function importSources(kept: ((sha256: string) => Uint8Array | undefined) | undefined,
   elsewhere: ((p: ImportParams) => Promise<Omit<ModelInput, 'format'> | undefined>) | undefined,
-  notes: FileNote[]): (p: ImportParams) => Promise<ModelInput | undefined> {
+  notes: FileNote[], resource?: (r: ImportResource, p: ImportParams) => Promise<Uint8Array | undefined>):
+  (p: ImportParams) => Promise<ModelInput | undefined> {
+  /** Bytes found elsewhere, if their SHA-256 is the one recorded; else noted and none. */
+  const checked = async (name: string, want: string, bytes: Uint8Array) => {
+    const actual = hex(await sha256(bytes as BufferSource));
+    if (actual === want) return bytes;
+    notes.push(fileNote('load.sourceChanged', { name, sha256: want, actual }));
+    return undefined;
+  };
   return async (p) => {
     const format = formatOf(p.source.name);
     if (!format) return undefined;
-    const bytes = kept?.(p.source.sha256);
-    if (bytes) return { format, bytes, name: p.source.name };
-    const found = await elsewhere?.(p);
-    if (!found) return undefined;
-    const actual = hex(await sha256(found.bytes as BufferSource));
-    if (actual === p.source.sha256) return { name: p.source.name, ...found, format };
-    notes.push(fileNote('load.sourceChanged', { name: p.source.name, sha256: p.source.sha256, actual }));
-    return undefined;
+    let main = kept?.(p.source.sha256), given: Omit<ModelInput, 'format'> | undefined;
+    if (!main) {
+      given = await elsewhere?.(p);
+      main = given && await checked(p.source.name, p.source.sha256, given.bytes);
+      if (!main) return undefined;
+    }
+    const resources: Record<string, Uint8Array> = {};
+    for (const r of p.source.resources ?? []) {
+      let bytes = kept?.(r.sha256);
+      if (!bytes) {
+        const found = given?.resources?.[r.name] ?? await resource?.(r, p);
+        bytes = found && await checked(r.name, r.sha256, found);
+        if (!bytes) return undefined;
+      }
+      resources[r.name] = bytes;
+    }
+    // (A line naming none: whatever `elsewhere` gave beside the source, unchecked, as the line records nothing.)
+    const beside = p.source.resources?.length ? resources : given?.resources;
+    return { name: p.source.name, bytes: main, format, ...(beside ? { resources: beside } : {}) };
   };
 }

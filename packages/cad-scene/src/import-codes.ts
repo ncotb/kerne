@@ -200,6 +200,11 @@ export interface ImportDiagnosticData {
   /** An import taking named definitions (kerne-pipeline's `only`): the names no part or component has, in order. */
   'import.namesUnmatched': { names: string[] };
   /**
+   * An optree's import whose fragment couldn't be made (kerne-pipeline's prepareImports): `error` the error's words,
+   * `code` its class's code where it has one (FragmentError's `noPool`, `healingFailed`; OpenError's `noSubtree`).
+   */
+  'import.failed': { operation: string; error: string; code?: string };
+  /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
    */
@@ -438,6 +443,7 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
       + `(nothing drawn beneath) left out${ids.length ? ` (${namedIds(ids)})` : ''}`,
     'import.namesUnmatched': ({ names }) => `no part or component named ${names.map((n) => JSON.stringify(n))
       .join(', ')} to take`,
+    'import.failed': ({ operation, error }) => `import ${operation} couldn't be made: ${error}`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '

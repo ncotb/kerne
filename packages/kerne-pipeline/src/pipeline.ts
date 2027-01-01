@@ -16,25 +16,50 @@
 // `meshing` counts; `bounds` a sphere), `export-progress` (two counts); an export's end, its files and diagnostics as
 // blobs.
 //
+// An optree's work (run, load, save) keeps what it made between works: each import's fragment and the store of
+// their parts (fragment.ts, part-store.ts), until a load; what meshing gave each part, by its geometry key, under
+// one set of meshing parameters (mesh-keep.ts), so a run meshes only the parts it lacks. A run says `ran` (its
+// outcomes, names table and what opening sources noted, as blobs) before its scene, whose blob gives each part the
+// keep had for `held` (its model, measures, file meshes' facts and found edges as blobs, `drawn` an index), no mesh,
+// held or files event said for it; a load says `tree` (the file's text) first; a save says `saved` once its bytes
+// are put. Mesh again after a run runs the tree again. A stretch that can't keep a part's B-rep (a shear) is
+// meshed from the part's mesh: the run is made again once, the imports concerned given their fragment's copy with
+// those parts' meshes (optree-run.ts); a fragment's own parts are never changed.
+//
 // One work at a time: each start waits for the last to end (a stopped one ends soon: its tessellation's workers are
 // stopped), and nothing is said for a work after its stop. Heavy work here (importing, finding edges) runs on the
 // host's thread, as it runs on the model worker's in the viewer: a server keeps its connections on another.
 
-import { type AppearanceEntry, applyFailing, coded, type Diagnostic, type Mesh, type Scene } from '@ncotb/cad-scene';
-import type { Effect, Json, Outcome, Override, Pipeline, WorkEvent, WorkHost } from '@ncotb/kerne-session';
+import { type AppearanceEntry, applyFailing, coded, copyStructure, type Diagnostic, type Mesh, type Part,
+  partInstances, type Scene, sha256 } from '@ncotb/cad-scene';
+import { BINARY_EXTENSION, type Blob as FileBlob, isFileProblem, PACKED_EXTENSION, TEXT_EXTENSION,
+  writeContainer } from '@ncotb/kerne-file';
+import { Executor, isProblem, leaves, type Names, type Operation, type Optree, refsIn, type Runner }
+  from '@ncotb/kerne-optree';
+import { type Effect, type Json, type Outcome, type Override, type Pipeline, recordsOf, type WorkEvent,
+  type WorkHost } from '@ncotb/kerne-session';
 import { formatOf, type ModelInput } from '@ncotb/importers';
 import type { GltfImportOptions } from '@ncotb/gltf-import';
 import type { TextEncoding } from '@ncotb/step-import';
-import { encodeBlob, encodeMesh } from './blobs.ts';
+import { BlobError, decodeBlob, encodeBlob, encodeMesh } from './blobs.ts';
 import { DEFAULT_DETECTION, type DetectOn, detectionProblem, type EdgeDetection } from './edges.ts';
 import { DEFAULT_EXPORT, EXPORT_FORMATS, exportMeshingOf, type ExportRequest, stepMeshesOf, writesMeshes }
   from './export-formats.ts';
 import { exportModel, type Exported, withExportMeshes } from './export-model.ts';
+import { FILE_KINDS, type FileBytes, importSources, type Loaded, loadFile, saveFile } from './file.ts';
+import { type FileNote, fileNote } from './file-codes.ts';
+import { FragmentError, type Fragment, Fragments, healRest, importKeys, importRunner, prepareImports }
+  from './fragment.ts';
+import type { ImportParams } from './import-op.ts';
+import { type KeptPart, keepParams, MeshKeep } from './mesh-keep.ts';
+import { firstPaths, type PartOrigin, partOrigins, stretchNeeds, withSlots } from './optree-run.ts';
+import { PartStore } from './part-store.ts';
 import { hiddenPlacements } from './hidden.ts';
-import { isLentMesh, lendMesh, type MeshArrays, MESH_ARRAYS, meshByKey, meshKeys, restoreMesh, SLOTS }
+import { isLentMesh, lendMesh, type MeshArrays, MESH_ARRAYS, meshByKey, meshKeys, restoreMesh, type Slot, SLOTS }
   from './mesh-lending.ts';
-import { chooseExportMeshes, edgesOf, handOver, isLent, loadModelIn, meshable, type ModelEvent, needModels,
-  needsEdges, remeshModelIn, takeBack } from './model-load.ts';
+import { chooseExportMeshes, chooseFiles, edgesOf, handOver, isLent, loadModelIn, meshable, meshModelIn,
+  type ModelEvent, needModels, needsEdges, partsLackingMesh, PROGRESS_MS, remeshModelIn, takeBack }
+  from './model-load.ts';
 import { OpenError } from './open-error.ts';
 import type { PartModel } from './part-model.ts';
 import { slotOf, type TessellationSettings } from './settings.ts';
@@ -69,11 +94,14 @@ export interface DetectRequest {
 export type ExportCommand = Partial<Omit<ExportRequest, 'shown'>> & { applyShown?: boolean;
   overrides?: [path: string, override: Override][] };
 
-/** A request refused for what it holds: `overrides`, an export's that aren't tree paths with their overrides. */
+/**
+ * A request refused for what it holds: `overrides`, an export's that aren't tree paths with their overrides; `save`,
+ * a save's that isn't a SaveRequest.
+ */
 export class RequestError extends Error {
   /** What was wrong. */
-  readonly code: 'overrides';
-  constructor(code: 'overrides', message: string) {
+  readonly code: 'overrides' | 'save';
+  constructor(code: 'overrides' | 'save', message: string) {
     super(message);
     this.name = 'RequestError';
     this.code = code;
@@ -148,6 +176,91 @@ async function inputOf(source: OpenSource, host: WorkHost): Promise<ModelInput> 
     ...(files.length > 1 ? { resources } : {}) };
 }
 
+/** A save's request (kerne-session's `save` command's `request`, as the pipeline reads it). */
+export interface SaveRequest {
+  /** One packed file (kerne-file's PACKED_EXTENSION), the default, or a pair (a text and its binary). */
+  form?: 'packed' | 'pair';
+  /** The file's name without its extension; each file's gets its own. */
+  name: string;
+  /** What the session records as the file saved to (Shared.file), where the client says. */
+  file?: Json;
+  /**
+   * Whether the file carries what the last run's meshing gave each part (the keep's, under that run's parameters):
+   * a `mesh` blob per part, keyed `<part key>.<slot>.<parameters' tag>`, so a load under the same settings meshes
+   * none of them. A part with nothing kept is noted (`save.noMesh`).
+   */
+  meshes?: boolean;
+}
+
+/** A save's request read, or a RequestError (`save`). */
+function saveRequestOf(v: unknown): SaveRequest {
+  const r = v as Partial<SaveRequest> | null;
+  const ok = r !== null && typeof r === 'object' && typeof r.name === 'string' && r.name.length > 0
+    && (r.form === undefined || r.form === 'packed' || r.form === 'pair')
+    && (r.meshes === undefined || typeof r.meshes === 'boolean');
+  if (!ok) throw new RequestError('save', 'a save names its file, and its form and meshes if any, as SaveRequest says');
+  return r as SaveRequest;
+}
+
+/** The blob kinds this build writes in kerne's own file: the others a load carries to the next save. */
+const KNOWN_KINDS: readonly string[] = [...FILE_KINDS, 'scene', 'mesh'];
+/** The kind of a part's kept meshing in a file. */
+const MESH_KIND = 'mesh';
+
+/** A keep parameter set's tag in a `mesh` blob's key: the first 16 hex digits of its SHA-256. */
+async function paramsTag(params: string): Promise<string> {
+  let s = '';
+  for (const b of (await sha256(new TextEncoder().encode(params))).subarray(0, 8)) s += b.toString(16).padStart(2, '0');
+  return s;
+}
+
+/** The parts of a scene meshing gives something: placed B-rep parts, and placed parts with file meshes. */
+function partsToMesh(scene: Scene): number[] {
+  const placed = new Set<number>();
+  for (const pi of partInstances(scene)) placed.add(pi.part);
+  return scene.parts.flatMap((p, i) => (placed.has(i) && (p.brep || p.meshesFromFile?.length) ? [i] : []));
+}
+
+/** What the keep held for a part when its run's scene went: said with the scene, not meshed again. */
+type Held = KeptPart & { model?: PartModel };
+
+/**
+ * A run's scene copied for meshing: its structure (copyStructure), each part's B-rep record (meshing hands its model
+ * over in place) and file meshes (judging sets their records, lending their arrays) its own, the slots that held a
+ * file mesh holding its copy. The B-rep buffers and the arrays are shared, never changed.
+ */
+function meshableCopy(scene: Scene): Scene {
+  const out = copyStructure(scene);
+  out.parts = out.parts.map((p): Part => {
+    const q: Part = { ...p, ...(p.brep ? { brep: { ...p.brep } } : {}) };
+    if (p.meshesFromFile) {
+      const copies = p.meshesFromFile.map((m) => ({ ...m }));
+      q.meshesFromFile = copies;
+      for (const k of SLOTS) {
+        const at = p[k] ? p.meshesFromFile.indexOf(p[k]) : -1;
+        if (at >= 0) q[k] = copies[at];
+      }
+    }
+    return q;
+  });
+  return out;
+}
+
+/**
+ * What the keep holds for a part put on it: its slot's mesh (a copy, whose arrays lending can't take from the keep)
+ * or the file mesh drawn, its measures, its file meshes' facts. Whether the part's slot has a mesh so.
+ */
+function applyKept(p: Part, kept: KeptPart, slot: Slot): boolean {
+  if (kept.facts && p.meshesFromFile?.length === kept.facts.length) {
+    p.meshesFromFile.forEach((m, i) => Object.assign(m, kept.facts![i]));
+  }
+  const mesh = kept.mesh ? { ...kept.mesh } : kept.drawn !== undefined ? p.meshesFromFile?.[kept.drawn] : undefined;
+  if (kept.measures) p.measures = kept.measures;
+  if (!mesh) return false;
+  p[slot] = mesh;
+  return true;
+}
+
 /** A pipeline for a session (the file's comment). */
 export function createPipeline(opts: PipelineOptions): Pipeline {
   const { tessellation, workers } = opts;
@@ -183,7 +296,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       });
     };
     const measuresPut = (m: unknown): Put[] => (m ? [{ bytes: encodeBlob(m), kind: 'measures' }] : []);
-    const emit = (ev: ModelEvent) => {
+    // (`held`, with a scene: what its parts have already, said with it (the keep's); `bytes`, told the scene blob's.)
+    const emit = (ev: ModelEvent, held?: ReadonlyMap<number, Held>, bytes?: (scene: Uint8Array) => void) => {
       const h = holder;
       switch (ev.type) {
         case 'importing':
@@ -218,22 +332,52 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
           const meshes = [...copies.values()];
           const puts = meshes.map((m) => ({ bytes: encodeMesh(m), kind: 'mesh' }));
           const overrides = hiddenPlacements(scene);
+          // What held parts have, each a blob (in the part's order: model, measures, facts, found edges).
+          const heldPuts: Put[] = [], heldAt: [number, Held, number][] = [];
+          for (const [part, x] of held ?? []) {
+            heldAt.push([part, x, heldPuts.length]);
+            if (x.model) {
+              holder.models.set(part, x.model);
+              heldPuts.push({ bytes: new Uint8Array(x.model.model), kind: 'model' });
+            }
+            if (x.measures) heldPuts.push({ bytes: encodeBlob(x.measures), kind: 'measures' });
+            if (x.facts) heldPuts.push({ bytes: encodeBlob(x.facts), kind: 'facts' });
+            if (x.foundEdges) {
+              holder.found.add(part);
+              heldPuts.push({ bytes: encodeBlob(x.foundEdges), kind: 'edges' });
+            }
+          }
           // (The scene's blob names its meshes' blobs, so it's made once they're put.)
           queue = queue.then(async () => {
             const hashes = await Promise.all(puts.map((p) => host.blobs.put(p.bytes, p.kind)));
+            const heldHashes = await Promise.all(heldPuts.map((p) => host.blobs.put(p.bytes, p.kind)));
             const named = new Map(meshes.map((m, i) => [m, hashes[i]!]));
             const ref = (m: Mesh | undefined) => (m ? { blob: named.get(m)! } : undefined);
-            const value = { ...scene, parts: scene.parts.map((p) => {
+            const heldOf = new Map(heldAt.map(([part, x, at]) => {
+              let i = at;
+              const out: Record<string, Json> = {};
+              if (x.model) out.model = heldHashes[i++]!;
+              if (x.measures) out.measures = heldHashes[i++]!;
+              if (x.facts) out.facts = heldHashes[i++]!;
+              if (x.drawn !== undefined) out.drawn = x.drawn;
+              if (x.foundEdges) out.foundEdges = heldHashes[i++]!;
+              return [part, out];
+            }));
+            const value = { ...scene, parts: scene.parts.map((p, i) => {
               const q: Record<string, unknown> = { ...p };
               if (p.brep) q.brep = {};
               if (p.meshesFromFile) q.meshesFromFile = p.meshesFromFile.map(ref);
               for (const k of SLOTS) if (p[k]) q[k] = ref(p[k]);
+              if (heldOf.has(i)) q.held = heldOf.get(i);
               return q;
             }) };
-            const sceneHash = await host.blobs.put(encodeBlob(value), 'scene');
+            // (A copy for `bytes`: a put may take the bytes it's given (a worker's transfers them).)
+            const sceneBytes = encodeBlob(value), mine = bytes ? sceneBytes.slice() : undefined;
+            const sceneHash = await host.blobs.put(sceneBytes, 'scene');
             if (run.stopped) return;
+            if (mine) bytes!(mine);
             host.say({ type: 'scene', scene: sceneHash, edgeParts: ev.edgeParts, overrides: overrides as Json,
-              blobs: [...new Set([sceneHash, ...hashes])] });
+              blobs: [...new Set([sceneHash, ...hashes, ...heldHashes])] });
           });
           return;
         }
@@ -337,9 +481,360 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     for (const part of parts) if (!isLent(last.scene, part)) holder.models.set(part, handOver(last.scene, part));
   }
 
+  /**
+   * An optree's state between works: the fragments its imports made and the store their parts are in (held until a
+   * load), the meshes kept, the file loaded (its kept sources), the sources imports keep opened this session, the
+   * imports given a fragment's copy last run (a checkpoint holds its parts), and the last run's names, geometry keys
+   * and scene blob. `tree` whether the scene held is a run's (Mesh again runs the tree again) or an open's.
+   */
+  const st = { fragments: new Fragments(), store: new PartStore(), keep: new MeshKeep(),
+    loaded: undefined as Loaded | undefined, sources: new Map<string, Uint8Array>(), slotted: new Set<string>(),
+    names: undefined as Names | undefined, keys: [] as (string | undefined)[],
+    sceneBytes: undefined as Uint8Array | undefined, tree: false, params: undefined as string | undefined,
+    carried: [] as FileBlob[] };
+  let runner: Runner = () => undefined;
+  const newExecutor = () => new Executor({ runners: { import: (op, c) => runner(op, c) } });
+  let executor = newExecutor();
+
+  /**
+   * Everything an optree's work holds dropped (a load, a new tree: the session's undo stacks are emptied, so no
+   * tree before needs them): the fragments, the store, the keep, the sources, the checkpoints; `loaded`, a loaded
+   * file's fragments and store in their stead.
+   */
+  function forget(loaded?: Loaded): void {
+    st.fragments = loaded?.fragments ?? new Fragments();
+    st.store = loaded?.store ?? new PartStore();
+    st.loaded = loaded;
+    st.keep.clear();
+    st.sources.clear();
+    st.slotted.clear();
+    st.names = undefined;
+    st.keys = [];
+    st.sceneBytes = undefined;
+    st.params = undefined;
+    st.carried = [];
+    executor = newExecutor();
+  }
+
+  /** What an import whose fragment couldn't be made says (import.failed), its error's code where it has one. */
+  const failedImport = (operation: string, e: unknown): Diagnostic[] => [coded('error', 'import.failed', {
+    operation, error: (e as Error)?.message ?? String(e),
+    ...(e instanceof FragmentError || e instanceof OpenError ? { code: e.code } : {}) })];
+
+  /** What a ModelEvent about a part gives the keep, under the part's geometry key. */
+  function keepFrom(key: string, params: string, ev: ModelEvent): void {
+    const was = st.keep.get(key, params) ?? {};
+    if (ev.type === 'mesh') {
+      const { mesh: _, ...rest } = was;
+      st.keep.set(key, params, { ...rest, ...(ev.mesh ? { mesh: ev.mesh } : {}),
+        ...(ev.measures ? { measures: ev.measures } : {}), ...(ev.foundEdges ? { foundEdges: ev.foundEdges } : {}) });
+    } else if (ev.type === 'files') {
+      const { drawn: _, ...rest } = was;
+      st.keep.set(key, params, { ...rest, facts: ev.meshes, ...(ev.drawn !== undefined ? { drawn: ev.drawn } : {}),
+        ...(ev.foundEdges ? { foundEdges: ev.foundEdges } : {}) });
+    } else if (ev.type === 'edges') st.keep.set(key, params, { ...was, foundEdges: ev.positions });
+  }
+
+  /**
+   * The parts of fragments a stretch needs meshed, each meshed alone (its fragment's scene copied for meshing, healing
+   * off: the fragment's parts are healed as its import asks), into the keep; nothing said.
+   */
+  async function meshAlone(needs: readonly PartOrigin[], settings: TessellationSettings, params: string,
+    cancelled: () => boolean): Promise<void> {
+    for (const n of needs) {
+      if (cancelled()) return;
+      const scene = meshableCopy(n.fragment.scene);
+      await meshModelIn(scene, { ...settings, heal: false }, workers, tessellation, (ev) => {
+        if ('part' in ev && ev.part === n.index) keepFrom(n.key, params, ev);
+      }, cancelled, Promise.resolve(), undefined, [], new Set(), [n.index]);
+    }
+  }
+
+  /**
+   * A run of an optree (the session's, or a file's just loaded), its imports prepared first (their sources opened:
+   * kept, else the host's), then the tree run (again, once, with the copies a stretch needs meshed given their
+   * meshes). Says `ran` (the outcomes, the names table, what opening sources noted), then the scene (each part given
+   * what the keep holds for it, said as held), then what meshing the parts lacking a mesh gives, then the end.
+   */
+  async function runTree(run: Run, host: WorkHost, tree: Optree, cancelled: () => boolean, notes: FileNote[] = []):
+    Promise<Outcome> {
+    const settings = settingsOf(host), failed = await oracle, slot = slotOf(settings), params = keepParams(settings);
+    const s = sayer(run, host, settings, failed);
+    try {
+      const { pool, workers: n } = await tessellation.get(settings, workers);
+      if (cancelled()) return 'cancelled';
+      const keys = await importKeys(tree);
+      const source = host.source?.bind(host);
+      // (The host asked for the source, then for each file beside it, by its name and SHA-256 and the source it's
+      // beside; importSources checks every hash.)
+      const beside = (p: ImportParams) => ({ name: p.source.name, sha256: p.source.sha256,
+        ...(p.source.url !== undefined ? { url: p.source.url } : {}) });
+      const open = importSources((h) => st.loaded?.source(h) ?? st.sources.get(h), source ? async (p) => {
+        const { resources: _, ...named } = p.source;
+        const bytes = await source(named);
+        return bytes && { bytes, name: p.source.name };
+      } : undefined, notes, source ? (r, p) => source({ name: r.name, sha256: r.sha256, beside: beside(p) })
+        : undefined);
+      // (What an import keeps, kept for a save, the files beside it too.)
+      const opened = async (p: ImportParams) => {
+        const input = await open(p);
+        if (input && p.keep) {
+          st.sources.set(p.source.sha256, input.bytes);
+          for (const r of p.source.resources ?? []) {
+            const b = input.resources?.[r.name];
+            if (b) st.sources.set(r.sha256, b);
+          }
+        }
+        return input;
+      };
+      let told = -Infinity;
+      const prepared = await prepareImports(tree, st.fragments, keys, opened, { pool, workers: n, store: st.store,
+        cancelled, onProgress: (progress) => {
+          const now = performance.now();
+          if (now - told < PROGRESS_MS) return;
+          told = now;
+          s.emit({ type: 'importing', progress });
+        } }, failedImport);
+      if (cancelled()) return 'cancelled';
+      // The run: each import given its fragment, or for this run the copy a stretch needs (optree-run.ts).
+      const over = new Map<string, Fragment>();
+      const fragmentOf = (op: string) => {
+        const k = keys.get(op);
+        return k && !isProblem(k) ? over.get(k.key) ?? st.fragments.get(k.key) : undefined;
+      };
+      runner = importRunner({ get: (k) => over.get(k) ?? st.fragments.get(k) }, keys, prepared);
+      for (const op of st.slotted) executor.drop(op);
+      st.slotted.clear();
+      let result = executor.run(tree), origins = partOrigins(result.scene, result.names, fragmentOf);
+      const needs = stretchNeeds(result.scene, origins, slot);
+      if (needs.length) {
+        await meshAlone(needs.filter((x) => !st.keep.get(x.key, params)), settings, params, cancelled);
+        if (cancelled()) return 'cancelled';
+        const slotted = withSlots(needs, (k) => st.keep.get(k, params), slot);
+        for (const [op, f] of slotted) {
+          const k = keys.get(op);
+          if (!k || isProblem(k)) continue;
+          over.set(k.key, f);
+          executor.drop(op);
+          st.slotted.add(op);
+        }
+        if (slotted.size) {
+          result = executor.run(tree);
+          origins = partOrigins(result.scene, result.names, fragmentOf);
+        }
+      }
+      st.names = result.names;
+      const ran: WorkEvent = { type: 'ran' };
+      s.sayRaw(ran, [{ bytes: encodeBlob(result.outcomes), kind: 'outcomes' },
+        { bytes: encodeBlob([...result.names.entries()].map(([op, m]) => [op, m.offset, m.limit])), kind: 'names' },
+        { bytes: encodeBlob(notes), kind: 'notes' }], (hs) => {
+        ran.outcomes = hs[0]!;
+        ran.names = hs[1]!;
+        ran.notes = hs[2]!;
+      });
+      // The scene to mesh, each part's geometry its own (meshing hands models over and lends meshes: the store's
+      // and the fragments' stay as they are), given what the keep holds for it.
+      const scene = meshableCopy(result.scene);
+      const partKeys: (string | undefined)[] = [], held = new Map<number, Held>();
+      for (let i = 0; i < scene.parts.length; i++) {
+        const p = scene.parts[i]!, o = origins[i];
+        // (A part whose geometry isn't a fragment part's (a stretch's copy, or a part stretched in place) is keyed by
+        // its content, so the same copy is meshed once.)
+        const key = o?.same ? o.key : p.brep ? (await st.store.put(p)).key : undefined;
+        partKeys.push(key);
+        const kept = key === undefined ? undefined : st.keep.get(key, params);
+        if (kept && applyKept(p, kept, slot)) held.set(i, { ...kept });
+      }
+      st.keys = partKeys;
+      st.params = params;
+      st.keep.retain(keepKeys(partKeys));
+      if (cancelled()) return 'cancelled';
+      last = { scene, settings };
+      st.tree = true;
+      for (const [i, h] of held) if (scene.parts[i]!.brep) h.model = handOver(scene, i);
+      s.emit({ type: 'scene', scene, edgeParts: 0 }, held, (bytes) => { st.sceneBytes = bytes; });
+      const emit = (ev: ModelEvent) => {
+        const key = 'part' in ev ? partKeys[ev.part] : undefined;
+        if (key !== undefined) keepFrom(key, params, ev);
+        s.emit(ev);
+      };
+      const plain = scene.parts.flatMap((p, i) => (!p.brep && !held.has(i) && p.meshesFromFile?.length ? [i] : []));
+      const said = plain.length ? await chooseFiles(scene, settings, workers, tessellation, emit, cancelled,
+        detectionOf(host), true, plain) : [];
+      if (cancelled()) return 'cancelled';
+      await meshModelIn(scene, { ...settings, heal: false }, workers, tessellation, emit, cancelled,
+        Promise.resolve(), detectionOf(host), said, new Set(), partsLackingMesh(scene, slot));
+    } finally {
+      await s.flush();
+    }
+    return cancelled() ? 'cancelled' : 'done';
+  }
+
+  /** The keys the keep holds on to: every part of every fragment held, and the last run's copies. */
+  function keepKeys(runKeys: readonly (string | undefined)[]): Set<string> {
+    const out = new Set<string>();
+    for (const k of st.fragments.keys()) for (const pk of st.fragments.get(k)!.partKeys) out.add(pk);
+    for (const k of runKeys) if (k !== undefined) out.add(k);
+    return out;
+  }
+
+  /**
+   * The parts each running import's fragment lists unhealed healed again, once (healRest); a fragment so changed put
+   * in the old one's stead and its imports dropped from the checkpoints.
+   */
+  async function healAgain(host: WorkHost, tree: Optree, cancelled: () => boolean): Promise<void> {
+    const todo = new Map<string, { fragment: Fragment; ops: string[]; params: ImportParams }>();
+    for (const [op, k] of await importKeys(tree)) {
+      if (isProblem(k)) continue;
+      const f = st.fragments.get(k.key);
+      if (!f?.unhealed.length) continue;
+      const at = todo.get(k.key);
+      if (at) at.ops.push(op);
+      else todo.set(k.key, { fragment: f, ops: [op], params: k.params });
+    }
+    if (!todo.size) return;
+    const { pool, workers: n } = await tessellation.get(settingsOf(host), workers);
+    for (const [key, t] of todo) {
+      if (cancelled()) return;
+      const healed = await healRest(t.fragment, t.params, { pool, workers: n, store: st.store, cancelled });
+      if (!healed || healed === t.fragment) continue;
+      st.fragments.replace(key, healed);
+      for (const op of t.ops) executor.drop(op);
+    }
+  }
+
+  /**
+   * A file of kerne's own loaded in place of what is held (one file, packed or a text alone, or `{ text, binary? }`,
+   * each read by the host): its text said (`tree`), its fragments' parts left unhealed healed again, its tree run.
+   */
+  async function load(run: Run, host: WorkHost, file: Json, cancelled: () => boolean):
+    Promise<{ outcome: Outcome; detail?: Json }> {
+    const pair = file !== null && typeof file === 'object' && !Array.isArray(file) && 'text' in file;
+    let bytes: FileBytes;
+    if (pair) {
+      const f = file as { text: Json; binary?: Json };
+      const text = (await host.read(f.text)).bytes;
+      bytes = f.binary === undefined ? { text } : { text, binary: (await host.read(f.binary)).bytes };
+    } else {
+      const f = await host.read(file);
+      bytes = f.name.endsWith(PACKED_EXTENSION) ? { packed: f.bytes } : { text: f.bytes };
+    }
+    if (cancelled()) return { outcome: 'cancelled' };
+    const loaded = await loadFile(bytes, { verify: true });
+    if (isFileProblem(loaded)) {
+      return { outcome: 'failed', detail: { code: loaded.code, data: loaded.data as unknown as Json,
+        error: loaded.message } };
+    }
+    const text = 'packed' in bytes ? loaded.container!.text! : bytes.text;
+    forget(loaded);
+    await fromContainer(loaded, settingsOf(host));
+    host.say({ type: 'tree', text: new TextDecoder().decode(text) });
+    if (loaded.problems.length) {
+      return { outcome: 'failed', detail: { code: 'parse', problems: loaded.problems as unknown as Json } };
+    }
+    await healAgain(host, loaded.tree, cancelled);
+    if (cancelled()) return { outcome: 'cancelled' };
+    return { outcome: await runTree(run, host, loaded.tree, cancelled, [...loaded.notes]) };
+  }
+
+  /**
+   * What a loaded file's container holds beside what loadFile reads: the blobs of kinds this build doesn't know,
+   * carried to the next save as they are; each part's kept meshing (`mesh` blobs) whose slot and parameters are the
+   * settings', put in the keep whole (one that doesn't read is left out, and its part meshed).
+   */
+  async function fromContainer(loaded: Loaded, settings: TessellationSettings): Promise<void> {
+    const c = loaded.container;
+    if (!c) return;
+    const params = keepParams(settings), tail = `.${slotOf(settings)}.${await paramsTag(params)}`;
+    for (const { kind, key } of c.blobs) {
+      if (KNOWN_KINDS.includes(kind) && kind !== MESH_KIND) continue;
+      const bytes = c.blob(kind, key);
+      if (!(bytes instanceof Uint8Array)) continue;
+      if (kind !== MESH_KIND) {
+        st.carried.push({ kind, key, bytes: bytes.slice() });
+        continue;
+      }
+      if (!key.endsWith(tail)) continue;
+      let kept: KeptPart;
+      try {
+        kept = decodeBlob(bytes) as KeptPart;
+      } catch (e) {
+        if (e instanceof BlobError) continue;
+        throw e;
+      }
+      if (kept && typeof kept === 'object') st.keep.set(key.slice(0, -tail.length), params, kept);
+    }
+  }
+
+  /**
+   * The session's optree saved as the request asks (SaveRequest): its bytes put in the host's blobs, named in the
+   * detail with what the file lacks (`notes`, a blob), then `saved` said.
+   */
+  async function save(host: WorkHost, request: SaveRequest, cancelled: () => boolean):
+    Promise<{ outcome: Outcome; detail?: Json }> {
+    const tree = host.shared.optree, comment = commentOf(tree);
+    const saved = await saveFile({ ...tree, records: recordsOf(host.shared.overrides) }, st.fragments, st.store,
+      { source: (h) => st.loaded?.source(h) ?? st.sources.get(h), ...(comment ? { comment } : {}) });
+    const blobs: FileBlob[] = [...saved.blobs], notes: FileNote[] = [...saved.notes];
+    if (st.tree && st.sceneBytes) blobs.push({ kind: 'scene', key: 'bar', bytes: st.sceneBytes });
+    if (request.meshes && st.tree && last && st.params !== undefined) {
+      const slot = slotOf(last.settings), p = await paramsTag(st.params), seen = new Set<string>();
+      for (const i of partsToMesh(last.scene)) {
+        const key = st.keys[i];
+        if (key === undefined || seen.has(key)) continue;
+        seen.add(key);
+        const kept = st.keep.get(key, st.params);
+        if (kept && (kept.mesh || kept.drawn !== undefined)) {
+          blobs.push({ kind: MESH_KIND, key: `${key}.${slot}.${p}`, bytes: encodeBlob(kept) });
+        } else notes.push(fileNote('save.noMesh', { key }));
+      }
+    }
+    // (What this build doesn't know, as the file loaded held it.)
+    for (const b of st.carried) blobs.push(b);
+    if (cancelled()) return { outcome: 'cancelled' };
+    const packed = request.form !== 'pair';
+    const written = writeContainer(packed ? saved.text : undefined, blobs);
+    if (isFileProblem(written)) {
+      return { outcome: 'failed', detail: { code: written.code, data: written.data as unknown as Json,
+        error: written.message } };
+    }
+    const put = (b: Uint8Array) => host.blobs.put(b, 'file');
+    const container = joined([...written]);
+    const detail: Record<string, Json> = packed ? { blob: await put(container), name: request.name + PACKED_EXTENSION }
+      : { blob: await put(saved.text), name: request.name + TEXT_EXTENSION,
+        second: { blob: await put(container), name: request.name + BINARY_EXTENSION } };
+    detail.notes = await host.blobs.put(encodeBlob(notes), 'notes');
+    if (cancelled()) return { outcome: 'cancelled' };
+    host.say({ type: 'saved', ...(request.file !== undefined ? { file: request.file } : {}) });
+    return { outcome: 'done', detail };
+  }
+
+  /** A saved line's comment: the first tree path of each node it names, by the last run's names and scene. */
+  function commentOf(tree: Optree): ((op: Operation) => string | undefined) | undefined {
+    const names = st.names, scene = st.tree ? last?.scene : undefined;
+    if (!names || !scene) return undefined;
+    const ids = new Map<string, number[]>(), all = new Set<number>();
+    for (const { operation: op } of leaves(tree.nodes)) {
+      const xs = refsIn(op).flatMap((r) => {
+        const id = names.sceneId(r);
+        return id === undefined ? [] : [id];
+      });
+      if (!xs.length) continue;
+      ids.set(op.id, xs);
+      for (const x of xs) all.add(x);
+    }
+    if (!all.size) return undefined;
+    const paths = firstPaths(scene, all);
+    return (op) => {
+      const ps = (ids.get(op.id) ?? []).flatMap((id) => (paths.has(id) ? [paths.get(id)!] : []));
+      return ps.length ? ps.join(' ') : undefined;
+    };
+  }
+
   async function open(run: Run, host: WorkHost, source: OpenSource, cancelled: () => boolean): Promise<Outcome> {
     last = undefined;
     holder = undefined;
+    st.tree = false;
     const settings = settingsOf(host), failed = await oracle;
     const s = sayer(run, host, settings, failed);
     const input = await inputOf(source, host);
@@ -354,7 +849,15 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     return cancelled() ? 'cancelled' : 'done';
   }
 
+  /**
+   * Mesh again: a run's scene by running its tree again (the parts left unhealed healed again first; what the keep
+   * holds under the settings reused, the rest meshed), an open's as model-load meshes it again.
+   */
   async function mesh(run: Run, host: WorkHost, cancelled: () => boolean): Promise<Outcome> {
+    if (st.tree) {
+      await healAgain(host, host.shared.optree, cancelled);
+      return cancelled() ? 'cancelled' : runTree(run, host, host.shared.optree, cancelled);
+    }
     if (!last || !holder) throw new Error('no model to mesh again');
     const settings = settingsOf(host), failed = await oracle;
     const s = sayer(run, host, settings, failed);
@@ -461,6 +964,12 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         try {
           switch (effect.kind) {
             case 'open': return { outcome: await open(run, host, effect.source as unknown as OpenSource, stop) };
+            case 'run':
+              // (A new tree's run: nothing held before is needed again.)
+              if (effect.fresh) forget();
+              return { outcome: await runTree(run, host, host.shared.optree, stop) };
+            case 'load': return await load(run, host, effect.file ?? null, stop);
+            case 'save': return await save(host, saveRequestOf(effect.request), stop);
             case 'mesh': return { outcome: await mesh(run, host, stop) };
             case 'detect':
               return { outcome: await detect(run, host, (effect.request ?? {}) as unknown as DetectRequest, stop) };
@@ -474,7 +983,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         } catch (e) {
           if (run.stopped) return { outcome: 'cancelled' };
           return { outcome: 'failed', detail: { error: (e as Error).message ?? String(e),
-            ...(e instanceof OpenError || e instanceof RequestError ? { code: e.code } : {}) } };
+            ...(e instanceof OpenError || e instanceof RequestError || e instanceof FragmentError
+              ? { code: e.code } : {}) } };
         }
       })();
       run.done = done.finally(() => runs.delete(run.work));
