@@ -1011,6 +1011,91 @@ test('a loose face with one loop on a sphere or torus is the side Part 42 gives 
     close(areas(await t.tessellate({ ...req('cube'), data, edges: false })).get(3), patch, 'torus in a shell');
   });
 
+/**
+ * Two faces of the engine's bearing cage (#301485 and #301488 as healing leaves them), each alone as a loose face (id
+ * 7): on a sphere (R 125.3) near its pole, between an arc of a latitude (a circle of radius 3.24) and a cubic that
+ * bows towards the pole by about 0.19 of its chord, so at the cage's deflection (0.2) it is sampled at its ends alone
+ * and the loop's chords in (u, v) all lie on the latitude. Coedges as the file has them; `reversed`, their order and
+ * orientations turned, so Part 42's face is the sphere less the patch. Also the patch's area: R^2 x the integral over
+ * u of sin v0 - sin v along the cubic (the area element R^2 cos v du dv), the trapezoid rule on its points.
+ */
+const CAGE_SPHERE = { origin: [-108.464499718855, 2.69457232088499, -0.873259561165632],
+  axis: [-0.9790455433911945, -0.19372218713887893, 0.06278167070068988],
+  xDir: [0.1941051011621672, -0.9809807387012373, -8.678365574620307e-18] };
+const CAGE_CIRCLE = { origin: [14.1688879252698, 26.9598460162924, -8.737172544530178],
+  axis: [0.9790455433911945, 0.19372218713887893, -0.06278167070068988],
+  xDir: [0.20364141024320345, -0.9313569560713301, 0.3018350483487724] };
+const CAGE_FACES = [
+  { start: [14.2721624186391, 25.500954201000702, -11.6282915407655],
+    end: [14.2721624186498, 27.4740830320623, -5.53990892217937], knots: [1.38256481576971e-16, 0.00640012814670696],
+    poles: [[14.2721624186444, 25.5009542010017, -11.628291540766], [14.277589364589701, 26.3929891674838,
+      -9.67477105223752], [14.277589364595, 27.0506987778381, -7.64531017937545],
+    [14.2721624186498, 27.4740830320623, -5.53990892217937]],
+    circleForward: true, coedges: [['circle', 'reversed'], ['cubic', 'forward']] },
+  { start: [13.8554224218192, 27.5145381165285, -11.913909243122099],
+    end: [13.8554224218192, 29.272432008254302, -6.48966605777056], knots: [3.62220895948012e-17, 0.00570198255595361],
+    poles: [[13.855422421824999, 27.5145381165281, -11.9139092431219], [13.8594410879058, 28.2740079015453,
+      -10.1620578968494], [13.859441087911701, 28.8599725321199, -8.3539768350653],
+    [13.8554224218309, 29.2724320082532, -6.48966605777018]],
+    circleForward: false, coedges: [['cubic', 'reversed'], ['circle', 'reversed']] },
+] as const;
+function cageFace(which: 0 | 1, reversed: boolean): { model: BrepBuilder; patch: number; sphere: number } {
+  const F = CAGE_FACES[which], R = 125.3;
+  const b = new BrepBuilder({ uncertainty: 0.02 });
+  const sphere = b.addSurface({ kind: 'sphere', position: CAGE_SPHERE, radius: R });
+  const [s, e] = [b.addVertex({ point: [...F.start] }), b.addVertex({ point: [...F.end] })];
+  const circle = b.addCurve({ kind: 'circle', position: CAGE_CIRCLE, radius: 3.24000000001524 });
+  const cubic = b.addCurve({ kind: 'bspline', degree: 3, knots: [...F.knots], multiplicities: [4, 4],
+    poles: F.poles.map((p) => [...p]), closed: false, selfIntersect: false, form: 'unspecified' });
+  const edge = {
+    circle: b.addEdge({ curve: circle, start: F.circleForward ? s : e, end: F.circleForward ? e : s,
+      sameSense: false }),
+    cubic: b.addEdge({ curve: cubic, start: s, end: e, sameSense: true }),
+  };
+  let coedges = F.coedges.map(([k, o]) => ({ edge: edge[k], orientation: o as 'forward' | 'reversed' }));
+  if (reversed) coedges = coedges.reverse().map((c) => ({ ...c,
+    orientation: c.orientation === 'forward' ? 'reversed' as const : 'forward' as const }));
+  const face = b.addFace({ surface: sphere, sameSense: true, id: 7, loops: [{ kind: 'edge', bound: 'outer',
+    coedges }] });
+  b.addItem({ kind: 'face', ref: face, id: 8 });
+  const dot = (a: readonly number[], c: readonly number[]) => a[0]! * c[0]! + a[1]! * c[1]! + a[2]! * c[2]!;
+  const { origin: O, axis: A, xDir: X } = CAGE_SPHERE;
+  const Y = [A[1]! * X[2]! - A[2]! * X[1]!, A[2]! * X[0]! - A[0]! * X[2]!, A[0]! * X[1]! - A[1]! * X[0]!];
+  const sinV0 = dot(CAGE_CIRCLE.origin.map((x, i) => x - O[i]!), A) / R;
+  let patch = 0, last: [number, number] | undefined;
+  const N = 20000;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, w = [(1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t ** 2 * (1 - t), t ** 3];
+    const d = [0, 1, 2].map((k) => w.reduce((q, wj, j) => q + wj * F.poles[j]![k]!, 0) - O[k]!);
+    let u = Math.atan2(dot(d, Y), dot(d, X));
+    if (last) while (u - last[0] > Math.PI) u -= 2 * Math.PI;
+    if (last) while (last[0] - u > Math.PI) u += 2 * Math.PI;
+    const f = sinV0 - dot(d, A) / Math.hypot(d[0]!, d[1]!, d[2]!);
+    if (last) patch += 0.5 * (f + last[1]) * (u - last[0]);
+    last = [u, f];
+  }
+  return { model: b, patch: Math.abs(patch) * R ** 2, sphere: 4 * Math.PI * R ** 2 };
+}
+
+test('a loose face on a sphere near its pole, its loop an arc of a latitude and a cubic sampled at its ends that '
+  + 'bows towards the pole (the engine\'s bearing cage), is the side its loop gives, either way round and with either '
+  + 'edge first (the loop\'s area in (u, v) refined past its chords before its sign is read)', { skip }, async () => {
+  const t = await tessellator();
+  for (const which of [0, 1] as const) for (const reversed of [false, true]) {
+    const { model, patch, sphere } = cageFace(which, reversed);
+    assert.ok(patch > 5 && patch < 15, `face ${which}: the patch's own area ${patch}`);
+    const data = new Uint8Array(model.finish().buffer);
+    for (const linearDeflection of [0.2, 0.1, 0.05]) {
+      const r = await t.tessellate({ ...req('cube'), data, edges: false, linearDeflection,
+        angularDeflection: Math.PI / 6 });
+      const want = reversed ? sphere - patch : patch, got = areas(r).get(7), what =
+        `face ${which}, reversed ${reversed}, deflection ${linearDeflection}`;
+      assert.ok(got !== undefined && Math.abs(got - want) <= 0.02 * want, `${what}: ${got} against ${want}`);
+      assert.equal((r.kerne!.holesOnly ?? []).includes(7), reversed, what);
+    }
+  }
+});
+
 function surfaceItems(cube = false): BrepBuilder {
   const b = cube ? MODELS.cube() : new BrepBuilder();
   const position = { origin: [5, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] };

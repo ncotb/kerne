@@ -168,7 +168,12 @@ test('heal codes: each builder\'s message from its data', () => {
     + 'moved; the widest join 0.0 mm, within 0.010)');
   assert.equal(m('heal.loopsReversed', { faces: [{ id: 21, row: 0 }], loops: [{ id: 30, row: 1 }] }),
     'loopsReversed: 1 loop of 1 face reversed (every edge of it used the same way as a neighbour uses it, another '
-    + 'loop of its face agreeing with its neighbours; the senses kept): #21');
+    + 'loop of its face agreeing with its neighbours and winding the same way in (u, v); the senses kept): #21');
+  assert.equal(m('heal.loopsHeld', { loops: [{ face: { id: 21, row: 0 }, loop: { id: 30, row: 1 },
+    partner: { id: 31, row: 2 }, area: 80.55, partnerArea: -45.31, bound: 2.5e-12, why: 'opposite' }] }),
+  'loopsReversed: 1 loop used the same way as a neighbour uses it held (another loop of its face agreeing with its '
+    + 'neighbours, but not winding the same way): #21 (loop #30 80.5 against #31 -45.3, within 2.5e-12: the two wind '
+    + 'opposite ways already)');
   assert.equal(m('heal.sensesFlipped', { faces: [{ id: 21, row: 0 }], inClosed: 1, inSheets: 0 }), 'orientShells: 1 '
     + 'face\'s sense flipped to their loops\' (the loops ran against it, the neighbours agreeing with the loops; 1 '
     + 'in closed shells, 0 in sheets): #21');

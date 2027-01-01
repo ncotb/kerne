@@ -406,6 +406,16 @@ constexpr double kMeshTolerance = 0.05;
 constexpr double kOffSurfaceTolerances = 100, kOffSurfaceDeflections = 10;
 /** Uses' curve ends at a junction this fraction of their distance to its vertex apart, or nearer, meet there. */
 constexpr double kOwnJunction = 0.1;
+/**
+ * A holes-only candidate's loop area in (u, v) (makeCut), its edges' spans refined: a span's bulge (the signed
+ * triangle its chord makes with its middle's image) is halved no further once within this fraction of the area so
+ * far (finer changes nothing the sign needs), nor past this depth (63 points a span at most: bounded and linear in
+ * the samples); the sign is taken only where the area exceeds this many times its error (the last bulges' sum: a
+ * smooth span's remainder is about a third of its last bulge, so 4 leaves a margin over that guess).
+ */
+constexpr double kHoleAreaRefine = 1e-3;
+constexpr int kHoleAreaDepth = 6;
+constexpr double kHoleAreaMargin = 4;
 
 double nearest(double x, double to, double period) {
   return period > 0 ? x + std::round((to - x) / period) * period : x;
@@ -2784,6 +2794,64 @@ struct EdgeMesh::Impl {
       : std::pair{FaceCause::loopNotJoined, "a loop's coedges not joined in (u, v)"};
   }
 
+  /**
+   * Chain c's signed area in (u, v) on face f, each span between two consecutive samples of one model edge refined
+   * (kHoleAreaRefine, kHoleAreaDepth): the edge's 3D point at the span's middle parameter, its foot by localTrace
+   * from the chord's middle, the signed triangle it makes with the span's ends added, and each half the same. A 3D
+   * deflection keeps an edge's ends alone where it is within the deflection of its chord, but its image in (u, v) need
+   * not be: near a sphere's pole a short chord spans a wide u, and its image bows towards the pole by the whole
+   * area of the face (the engine's bearing cage, #301485's: the arc along a latitude, the B-spline's chord on it too,
+   * the area roundoff). Spans touching a pole, of a pseudo-edge or whose foot fails are kept as chords. `err` out:
+   * the last bulges' absolute sum, plus the shoelace's roundoff (by its products' size, sum |p| |q|).
+   */
+  double refinedArea(int f, const Chain& c, double& err) const {
+    double A = 0, scale = 0;
+    for (size_t k = 0; k < c.pts.size(); k++) {
+      const Vec2 p = c.pts[k].uv, q = c.pts[(k + 1) % c.pts.size()].uv;
+      A += 0.5 * cross(p, q);
+      // (The products' size, not the cross's: points nearly collinear with the origin give a cross near zero whose
+      // roundoff is still of |p| |q|.)
+      scale += norm(p) * norm(q);
+    }
+    err = 64 * std::numeric_limits<double>::epsilon() * scale;
+    const double radius = kOffSurfaceTolerances * std::max(tols.part(), tols.face(f));
+    std::function<void(int, Vec2, double, Vec2, double, int)> bulge =
+      [&](int e, Vec2 a, double ta, Vec2 b, double tb, int depth) {
+        const double tm = 0.5 * (ta + tb);
+        const Vec3 P = edges[e].geom->at(tm);
+        Vec2 m;
+        double distance;
+        if (poleAt(f, P) >= 0 || !localTrace(f, P, 0.5 * (a + b), m, distance) || distance > radius) return;
+        const double tri = 0.5 * cross(m - a, b - a);
+        A += tri;
+        if (depth + 1 >= kHoleAreaDepth || std::fabs(tri) <= kHoleAreaRefine * std::fabs(A)) {
+          err += std::fabs(tri);
+          return;
+        }
+        bulge(e, a, ta, m, tm, depth + 1);
+        bulge(e, m, tm, b, tb, depth + 1);
+      };
+    // (A span is its later point's owner's, the coedge that point lies on, at two consecutive samples of it at the
+    // span's points within its edge's tolerance: a point's own edge won't do, a junction's point carrying the edge
+    // before it and the closing point the first coedge's, so an edge sampled at its ends alone, last in its loop, has
+    // no point carrying it. The last point is the first again, so the span from it closes nothing.)
+    for (size_t k = 0; k + 1 < c.pts.size(); k++) {
+      const BoundaryPoint &p = c.pts[k], &q = c.pts[k + 1];
+      if (p.kind != BoundaryPoint::edgeSample || q.kind != BoundaryPoint::edgeSample || c.owner[k + 1] < 0) continue;
+      const int co = c.owner[k + 1], e = m.coedgeEdge(co);
+      if (!edges[e].geom || poleAt(f, p.point) >= 0 || poleAt(f, q.point) >= 0) continue;
+      const CoedgeSamples& s = coedges[co].s;
+      const double et = tols.edge(e);
+      for (size_t i = 0; i + 1 < s.index.size(); i++)
+        if (norm(edges[e].s.points[s.index[i]] - p.point) <= et &&
+            norm(edges[e].s.points[s.index[i + 1]] - q.point) <= et) {
+          bulge(e, p.uv, edges[e].s.t[s.index[i]], q.uv, edges[e].s.t[s.index[i + 1]], 0);
+          break;
+        }
+    }
+    return A;
+  }
+
   /** The pole (singularity) a chain's every point is at, or -1. */
   int chainPole(int f, const Chain& ch) const {
     int p = -1;
@@ -3163,6 +3231,8 @@ struct EdgeMesh::Impl {
   void makeCut(int f) {
     Face& F = faces[f];
     F.againstSense = false, F.segmentCut = false, F.cutDisagreements = 0;
+    // (Decided again on each cut made: a recut's holes from its own samples, not the last cut's.)
+    F.holesOnly = false, F.natural = Face::Natural::none;
     // (A face's failure is only ever this function's: made again, a cut found clears the last one's.)
     F.status = Status::ok, F.why = nullptr, F.whyCode = FaceCause::none;
     bool edgeLoops = false;
@@ -3232,7 +3302,13 @@ struct EdgeMesh::Impl {
           r[0] = {std::min(r[0].lo, p.x), std::max(r[0].hi, p.x)};
           r[1] = {std::min(r[1].lo, p.y), std::max(r[1].hi, p.y)};
         }
-        holes = holes && A * (m.faceSameSense(f) ? 1 : -1) < 0;
+        // (The sign from the refined area, only where it still matters: a candidate's loop whose refined area is
+        // within kHoleAreaMargin x its error of zero is no hole, meshed as the loop has it.)
+        if (holes) {
+          double err = 0;
+          A = refinedArea(f, c, err);
+          holes = A * (m.faceSameSense(f) ? 1 : -1) < -kHoleAreaMargin * err;
+        }
         spans[0].push_back(r[0]), spans[1].push_back(r[1]);
       }
       if (!holes) return;

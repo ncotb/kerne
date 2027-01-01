@@ -188,7 +188,6 @@ TEST_CASE("a face's notes as flags: a capped refinement is capped, not an unsett
     const FaceMesh& ff = failed.face(1);
     CHECK(ff.status == cadgeom::Status::noConvergence);
     CHECK(ff.capped);
-    CHECK(ff.cause.rfind("refinement stopped at its point cap, ", 0) == 0);
     CHECK(ff.code == FaceCause::capped);
     CHECK(ff.figures.cappedTriangles > 0);
     CHECK(ff.triangles.empty());
@@ -1029,10 +1028,11 @@ TEST_CASE("a tube open at its seam by more than its tolerance: not closed in fac
   CHECK(fm.status != cadgeom::Status::ok);
   CHECK(fm.triangles.empty());
 }
-TEST_CASE("the same tube at 1e-3: its crossings, which splits don't mend, not asked to be split once they've grown "
-  "1.5 x three times in a row: failed at its third round, not refined round after round") {
-  // (At 1e-3 its cut runs through its edge's samples, the pairs the mesher names growing with each round's splits:
-  // 191, 300, 514, 900. The rounds held to 8, so that asking every round shows in them.)
+TEST_CASE("the same tube at 1e-3: no holes, its loops as the file has them crossing where the seam's gap is, failed "
+  "for its boundary crossing itself within the rounds' cap") {
+  // (Its two circles, a line across u each, have no area in (u, v): not holes, whatever the roundoff's sign. They cross
+  // in the same 3 pairs at every refusal however the spans are split, so the growth stop, for crossings that splits
+  // multiply, doesn't apply: the rounds run to their cap, asking the splits each time.)
   cadgeom::Model m = load("tubeGapOpen");
   REQUIRE(m.ok());
   PartOptions o = options(1e-3, 0.1);
@@ -1041,9 +1041,23 @@ TEST_CASE("the same tube at 1e-3: its crossings, which splits don't mend, not as
   const FaceMesh& fm = pm.face(0);
   CHECK(fm.status != cadgeom::Status::ok);
   CHECK(fm.triangles.empty());
-  CHECK(fm.cause.rfind("its boundary in (u, v) through its own point", 0) == 0);
-  CHECK_EQ(fm.splitsWanted, 0);
-  CHECK_EQ(pm.rounds(), 3);
+  CHECK(!fm.holesOnly);
+  CHECK(fm.code == FaceCause::boundaryCrossing);
+  CHECK_EQ(pm.rounds(), 8);
+}
+TEST_CASE("the same tube against its surface's sense (tubeGapOpenAgainst): its loops' area, zero in truth, within the "
+  "shoelace's roundoff of its points' size read against the sense, no holes") {
+  // (Bounded by the cross's size, the roundoff passes for the area: its circles taken for holes, the face the extent
+  // they span less them.)
+  cadgeom::Model m = load("tubeGapOpenAgainst");
+  REQUIRE(m.ok());
+  PartOptions o = options(1e-3, 0.1);
+  o.maxSplitRounds = 8;
+  PartMesher pm(m, o);
+  const FaceMesh& fm = pm.face(0);
+  CHECK(fm.status != cadgeom::Status::ok);
+  CHECK(fm.triangles.empty());
+  CHECK(!fm.holesOnly);
 }
 TEST_CASE("a strip narrower than its tolerance: the spans its crossings name split below the refinement floor, to a "
   "hundredth of it, until its sides' chords stay apart; edges that truly cross split no finer") {
@@ -2234,7 +2248,7 @@ TEST_CASE("an edge far off its face's surface: meshed where its feet allow, the 
     PartMesher pm(m, options(0.01, 0.26));
     const FaceMesh& fm = pm.face(0);
     CHECK(fm.status == cadgeom::Status::invalidModel);
-    CHECK(fm.cause.rfind("its boundary in (u, v) crossing itself", 0) == 0);
+    CHECK(fm.code == FaceCause::boundaryCrossing);
     CHECK(std::fabs(fm.offSurface - 50) < 1e-6);
   }
   {
