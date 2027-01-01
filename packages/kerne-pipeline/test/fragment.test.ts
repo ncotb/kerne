@@ -4,7 +4,7 @@
 // occurrence of asm 10; the roots top 11 and asm 12; the root part b 13; nextId 14.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { giveSceneIds, hasCode, identity, PoolError, type PoolErrorCode, type Scene, sceneNodes, sceneProblems }
+import { coded, giveSceneIds, hasCode, identity, PoolError, type PoolErrorCode, type Scene, sceneNodes, sceneProblems }
   from '@ncotb/cad-scene';
 import { Executor, isProblem, parseOptree } from '@ncotb/kerne-optree';
 import { placedScene } from '../../cad-scene/test/unplaced.ts';
@@ -434,4 +434,38 @@ test('healing failed for the host (a job that threw, a build refused): refused, 
   await prepareImports(once, fragments, keys, async (p) => (made.push(p.source.name), input),
     { pool: here, store: new PartStore() });
   assert.deepEqual(made, ['h.step']);
+});
+
+test('healing failed: each part told by its index, though two parts share a source and one has none', async () => {
+  const keys = await importKeys(tree([`import a1 "h.step" size=1 sha256=${HASH}`]));
+  const k = keys.get('a1')!;
+  assert.ok(!isProblem(k));
+  const store = new PartStore();
+  // Imported as it is (healing off); parts 0 and 1 then given one source, part 2 none; each said to have timed out,
+  // part 3 too (though not left unhealed).
+  const f = (await importFragment(await healStep(), { ...k.params, heal: { ...k.params.heal, on: false } },
+    { store }))!;
+  const parts = f.scene.parts;
+  parts[1]!.sources = parts[0]!.sources;
+  parts[2]!.sources = [];
+  for (const part of [0, 1, 2, 3]) {
+    const source = parts[part]!.sources[0];
+    f.scene.diagnostics.push({ ...coded('warning', 'heal.failed', { timeoutMs: 1, cpu: false, part }),
+      ...(source ? { source } : {}) });
+  }
+  // Healed again: parts 0 and 2 time out again, part 1 heals.
+  const stuck = [parts[0]!.brep!.model, parts[2]!.brep!.model];
+  const pool = { run: async <T>(job: { module: string; export: string }, req: unknown, o?: object): Promise<T> => {
+    if (stuck.includes((req as { model: (typeof stuck)[number] }).model)) {
+      throw new PoolError('timed out', 'timeout', { job: job.export, timeoutMs: 9 });
+    }
+    return here.run<T>(job, req, o);
+  } };
+  const r = (await healRest({ ...f, unhealed: [0, 1, 2] }, k.params, { pool, workers: 1, store }))!;
+  assert.deepEqual(r.unhealed, [0, 2]);
+  assert.deepEqual(r.scene.parts.map((p) => !!p.brep!.analysis), [false, true, false, false]);
+  // This run's failures for the parts healed again, each naming its part; part 3's left as it was.
+  assert.deepEqual(r.scene.diagnostics.filter((d) => hasCode(d, 'heal.failed')).map((d) => d.data)
+    .sort((a, b) => a.part - b.part), [{ timeoutMs: 9, cpu: false, part: 0 }, { timeoutMs: 9, cpu: false, part: 2 },
+    { timeoutMs: 1, cpu: false, part: 3 }]);
 });

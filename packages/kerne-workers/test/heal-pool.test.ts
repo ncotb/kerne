@@ -82,6 +82,6 @@ test('healScene: a part past its time in a worker stays as imported, its warning
   assert.equal(h.parts[1]!.model, before.parts[1]!.model);
   const w = h.diagnostics.find((d) => d.source?.id === 101)!;
   assert.equal(w.severity, 'warning');
-  assert.deepEqual([w.code, w.data], ['heal.failed', { timeoutMs: 300, cpu: false, last: 'step 2' }]);
+  assert.deepEqual([w.code, w.data], ['heal.failed', { timeoutMs: 300, cpu: false, last: 'step 2', part: 1 }]);
   assert.notEqual(h.parts[0]!.model, before.parts[0]!.model);
 });

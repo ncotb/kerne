@@ -197,7 +197,7 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'heal.tolerancesGrown': [[{ growths: [{ kind: 'vertex', id: 50, start: 0.1, grown: 3, fixes: ['f'],
     startFrom: 'own', error: true }],
     factor: 1.5, errorRatio: 10, sizeShare: 0.1, size: 10, gapFloor: 1, growers: ['f'] }, vertex(50)]],
-  'heal.failed': [[{ error: 'x' }, []], [{ timeoutMs: 5, cpu: true }, []]],
+  'heal.failed': [[{ error: 'x', part: 0 }, []], [{ timeoutMs: 5, cpu: true, part: 1 }, []]],
   'import.danglingRefs': [[{ ids: [60, 61] }, entity(60, 61)]],
   'import.noLengthUnit': [[{}, []]],
   'import.styleContext': [[{}, []]],

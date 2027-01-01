@@ -33,9 +33,9 @@ test('heal codes: each builder\'s message from its data', () => {
     + '3\'s area isn\'t trusted)');
   assert.equal(m('heal.shellOrientedBy', { shell: { id: 9, row: 0 }, by: 'side' }), 'orientShells: shell #9 '
     + 'oriented by point classification alone (its exact volume unsure: unknown)');
-  assert.equal(m('heal.failed', { error: 'lost' }), 'healing failed (lost): the model as imported');
-  assert.equal(m('heal.failed', { error: 'gone', pool: 'workerLost', job: 'healJob' }), 'healing failed (gone): the '
-    + 'model as imported');
+  assert.equal(m('heal.failed', { error: 'lost', part: 0 }), 'healing failed (lost): the model as imported');
+  assert.equal(m('heal.failed', { error: 'gone', pool: 'workerLost', job: 'healJob', part: 2 }), 'healing failed '
+    + '(gone): the model as imported');
   // Tolerances: the worst named the error with the largest ratio to its start, not a warning's larger one; the most
   // grown apart; each fix's edges and vertices counted.
   const grow = (kind: 'edge' | 'vertex', id: number, start: number, grown: number, fixes: string[], error = false) =>
@@ -69,9 +69,10 @@ test('heal codes: each builder\'s message from its data', () => {
     grow('vertex', 2, 1e-6, 4e-4, ['vertexTolerance'])], within: 1e-3, factor: 1.1, growers }), 'tolerances grown '
     + 'within 0.00100 mm: 1 edge and 1 vertex (edgeTolerance 1 edge, vertexTolerance 1 vertex), each to 1.1 times '
     + 'what\'s measured; the largest 0.00100 mm (edge #1, from 1.00e-6 mm)');
-  assert.equal(m('heal.failed', { timeoutMs: 9, cpu: true, last: 'step' }), 'healing timed out after 9 ms of CPU '
-    + 'time (last: step): the model as imported');
-  assert.equal(m('heal.failed', { timeoutMs: 8, cpu: false }), 'healing timed out after 8 ms: the model as imported');
+  assert.equal(m('heal.failed', { timeoutMs: 9, cpu: true, last: 'step', part: 0 }), 'healing timed out after 9 ms '
+    + 'of CPU time (last: step): the model as imported');
+  assert.equal(m('heal.failed', { timeoutMs: 8, cpu: false, part: 0 }), 'healing timed out after 8 ms: the model as '
+    + 'imported');
   assert.equal(m('heal.loopsLeft', { faces: [{ id: 4, row: 0 }] }), 'loopSense: 1 face whose loops run against its '
     + 'sense left as built (the neighbours disagree, or none can say and the shared edges agree): #4');
   assert.equal(m('heal.boundsCapped', { passes: 8, faces: [{ id: 4, row: 0 }, { id: 0, row: 2 }] }), 'loopSense: still '
@@ -331,7 +332,7 @@ test('heal codes: healFix names the fix from the code, or from the data where se
     'sliverCollapse');
   assert.equal(healFix(coded('info', 'heal.tracesStopped', { count: 1, examples: [] })), 'edgeTolerance');
   // None for what no single fix says, nor for another package's code or a diagnostic without one.
-  assert.equal(healFix(coded('error', 'heal.failed', { error: 'x' })), undefined);
+  assert.equal(healFix(coded('error', 'heal.failed', { error: 'x', part: 0 })), undefined);
   assert.equal(healFix(coded('error', 'mesh.facesFailed', { count: 1, faces: [] })), undefined);
   assert.equal(healFix({ message: 'strayPole: 3 stray poles moved by an earlier healing kept' } as never), undefined);
 });

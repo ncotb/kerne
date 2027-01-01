@@ -47,7 +47,7 @@ test('healScene: a part whose healer elsewhere fails told ready too (as imported
   await healScene(s, { healer, concurrency: 2, onReady: (i) => ready.push(i) });
   assert.deepEqual([...ready].sort(), [0, 1, 2, 3]);
   assert.deepEqual(s.parts[1]!.work!.heal, { startMs: 100, endMs: s.parts[1]!.work!.heal!.endMs, ms: 3 });
-  assert.deepEqual(said(s), [['heal.failed', { error: 'lost' }, 101]]);
+  assert.deepEqual(said(s), [['heal.failed', { error: 'lost', part: 1 }, 101]]);
 });
 
 test('healScene: each part\'s time its job\'s as its meter is told (not its wait), summed by workTimes', async (t) => {
@@ -120,8 +120,8 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
       { job: 'healJob', timeoutMs: 8 });
     return ok(req);
   } });
-  assert.deepEqual(said(s), [100, ['heal.failed', { timeoutMs: 9, cpu: true, last: 'step' }, 101],
-    ['heal.failed', { timeoutMs: 8, cpu: false }, 102], 103]);
+  assert.deepEqual(said(s), [100, ['heal.failed', { timeoutMs: 9, cpu: true, last: 'step', part: 1 }, 101],
+    ['heal.failed', { timeoutMs: 8, cpu: false, part: 2 }, 102], 103]);
   // A job that threw: the pool's code, the job, and the code of what it threw where it had one.
   const t = healTestScene();
   await healScene(t, { healer: async (req) => {
@@ -131,8 +131,8 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
     return ok(req);
   } });
   assert.deepEqual(said(t), [100, ['heal.failed', { error: 'no module', pool: 'jobFailed', job: 'healJob',
-    thrown: { code: 'ERR_MODULE_NOT_FOUND' } }, 101], ['heal.failed', { error: 'lost', pool: 'workerLost',
-    job: 'healJob' }, 102], 103]);
+    thrown: { code: 'ERR_MODULE_NOT_FOUND' }, part: 1 }, 101], ['heal.failed', { error: 'lost', pool: 'workerLost',
+    job: 'healJob', part: 2 }, 102], 103]);
 });
 
 test('poolHealer: each part\'s job run with its meter, limits and progress', async () => {

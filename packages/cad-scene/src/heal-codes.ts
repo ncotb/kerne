@@ -272,10 +272,11 @@ export interface HealDiagnosticData {
   /**
    * Healing a part threw (`error` its words; `pool` a worker pool's code for it, `job` the pool's job, `thrown` the
    * code of what the job threw where it had one, as a missing module's), or its job ran out of time (`timeoutMs`;
-   * `cpu`: of CPU time; `last`: where it was said to be): the model as imported.
+   * `cpu`: of CPU time; `last`: where it was said to be): the model as imported. `part` the part's index in the
+   * scene healed, as it was then (two parts may share a source, or have none).
    */
-  'heal.failed': { error: string; pool?: PoolErrorCode; job?: string; thrown?: { code: string } }
-    | { timeoutMs: number; cpu: boolean; last?: string };
+  'heal.failed': ({ error: string; pool?: PoolErrorCode; job?: string; thrown?: { code: string } }
+    | { timeoutMs: number; cpu: boolean; last?: string }) & { part: number };
 }
 
 type HealCode = keyof HealDiagnosticData;

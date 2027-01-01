@@ -282,35 +282,20 @@ async function healOf(scene: Scene, p: Pick<ImportParams, 'heal'>, o: FragmentOp
   // (Healing stops between parts: those after it as imported.)
   if (o.cancelled?.()) return undefined;
   // (A part's own failure (a trap) is said and kept; one that may pass, said and listed; the host's leaves nothing.)
-  const partOf = partsBySource(scene);
   const host: number[] = [], pool: PoolErrorCode[] = [], unhealed: number[] = [];
   for (const d of diagnostics) {
     if (!hasCode(d, 'heal.failed')) continue;
-    const i = d.source ? partOf.get(sourceKey(d.source)) : undefined;
-    const code = 'pool' in d.data ? d.data.pool : undefined;
+    const i = d.data.part, code = 'pool' in d.data ? d.data.pool : undefined;
     if (code && HOST_FAILURES.includes(code)) {
-      if (i !== undefined) host.push(i);
+      host.push(i);
       if (!pool.includes(code)) pool.push(code);
-    } else if (i !== undefined && ('timeoutMs' in d.data || code === 'workerLost')) unhealed.push(i);
+    } else if ('timeoutMs' in d.data || code === 'workerLost') unhealed.push(i);
   }
   if (pool.length) {
     throw new FragmentError('healingFailed', { parts: host.sort((a, b) => a - b), pool },
       `healing failed for the host's reasons (${pool.join(', ')}) on ${host.length} parts`);
   }
   return { diagnostics, unhealed: unhealed.sort((a, b) => a - b) };
-}
-
-/** A source's key, for matching diagnostics to parts. */
-const sourceKey = (s: { format: string; id: number }) => `${s.format}:${s.id}`;
-
-/** Each part's index by its first source (diagnostics name a part by it). */
-function partsBySource(scene: Scene): Map<string, number> {
-  const out = new Map<string, number>();
-  scene.parts.forEach((part, i) => {
-    const s = part.sources[0];
-    if (s) out.set(sourceKey(s), i);
-  });
-  return out;
 }
 
 /**
@@ -365,20 +350,20 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
 export async function healRest(fragment: Fragment, p: Pick<ImportParams, 'heal'>,
   o: Omit<FragmentOptions, 'earlier' | 'onProgress'> & { pool: HealPool }): Promise<Fragment | undefined> {
   if (!fragment.unhealed.length || !p.heal.on) return fragment;
-  const todo = fragment.unhealed;
+  const todo = fragment.unhealed, again = new Uint8Array(fragment.scene.parts.length);
+  for (const i of todo) again[i] = 1;
   // (Their B-reps copied: healing sets a model on its part's B-rep, and the stored one is shared.)
-  const parts = fragment.scene.parts.map((part, i) => (todo.includes(i) && part.brep
+  const parts = fragment.scene.parts.map((part, i) => (again[i] && part.brep
     ? { ...part, brep: { ...part.brep } } : part));
   const scene: Scene = { ...fragment.scene, parts, diagnostics: [...fragment.scene.diagnostics] };
   const healed = await healOf(scene, p, o, todo);
   if (!healed) return undefined;
-  const again = new Set(todo.map((i) => scene.parts[i]!.sources[0]).filter((x) => x !== undefined).map(sourceKey));
-  scene.diagnostics = scene.diagnostics.filter((d) => !(hasCode(d, 'heal.failed') && d.source
-    && again.has(sourceKey(d.source))));
+  scene.diagnostics = scene.diagnostics.filter((d) => !(hasCode(d, 'heal.failed') && again[d.data.part]));
   for (const d of healed.diagnostics) scene.diagnostics.push(d);
-  const partKeys = [...fragment.partKeys];
+  const partKeys = [...fragment.partKeys], left = new Uint8Array(scene.parts.length);
+  for (const i of healed.unhealed) left[i] = 1;
   for (const i of todo) {
-    if (healed.unhealed.includes(i)) {
+    if (left[i]) {
       scene.parts[i] = fragment.scene.parts[i]!;
       continue;
     }
