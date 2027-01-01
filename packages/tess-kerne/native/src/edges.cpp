@@ -2802,14 +2802,16 @@ struct EdgeMesh::Impl {
    * not be: near a sphere's pole a short chord spans a wide u, and its image bows towards the pole by the whole
    * area of the face (the engine's bearing cage, #301485's: the arc along a latitude, the B-spline's chord on it too,
    * the area roundoff). Spans touching a pole, of a pseudo-edge or whose foot fails are kept as chords. `err` out:
-   * the last bulges' absolute sum, plus the shoelace's roundoff.
+   * the last bulges' absolute sum, plus the shoelace's roundoff (by its products' size, sum |p| |q|).
    */
   double refinedArea(int f, const Chain& c, double& err) const {
     double A = 0, scale = 0;
     for (size_t k = 0; k < c.pts.size(); k++) {
       const Vec2 p = c.pts[k].uv, q = c.pts[(k + 1) % c.pts.size()].uv;
       A += 0.5 * cross(p, q);
-      scale += std::fabs(0.5 * cross(p, q));
+      // (The products' size, not the cross's: points nearly collinear with the origin give a cross near zero whose
+      // roundoff is still of |p| |q|.)
+      scale += norm(p) * norm(q);
     }
     err = 64 * std::numeric_limits<double>::epsilon() * scale;
     const double radius = kOffSurfaceTolerances * std::max(tols.part(), tols.face(f));

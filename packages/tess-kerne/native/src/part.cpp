@@ -3763,10 +3763,11 @@ struct PartMesher::Impl {
       // a few spans a round wouldn't mend many crossings within the rounds.
       // (A pair that is one point, or that has a pole line's or a vertex loop's point, is no edge's span and no
       // request; one between two edges' samples that is none is dropped, counted.) None once the pairs named have grown
-      // past kCrossingGrowth x the last refusal's at kCrossingRuns refusals in a row: where splits don't mend them (a
-      // tube open at its seam by more than its tolerance, its cut through its edge's samples however fine) each
-      // round's splits make more, by about 1.6 to 1.9 x, round after round; the faces they mend grow so at most once
-      // in a row (VW #2400's #293030: 10, 12, 14, then mended), slower ones twice.
+      // past kCrossingGrowth x the last refusal's at kCrossingRuns refusals in a row: where splits don't mend crossings
+      // through each other's points, each round's splits make more, by about 1.6 to 1.9 x, round after round; the
+      // faces they mend grow so at most once in a row (VW #2400's #293030: 10, 12, 14, then mended), slower ones twice.
+      // A count that holds isn't stopped (a tube open at its seam, its two circles crossing at the gap, 3 pairs every
+      // round): faces that mesh hold theirs for many rounds before they mend, and the rounds' cap bounds the rest.
       // A curl (PartOptions::meshCurls): one loop, the one crossing it names two model edges' spans, the curves'
       // nearest approach away from their ends: segments a b and c d in the loop's order crossing at X in (u, v), the
       // loop split at X into two that both run counterclockwise, each wider than the tolerance in 3D (twoLoops: a
