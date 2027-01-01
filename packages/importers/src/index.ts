@@ -129,6 +129,12 @@ export interface ImportChoices {
   creaseAngle: number;
 }
 
+/**
+ * The importers' version: raised whenever any importer reads the same bytes into a different scene, so what was kept
+ * of an earlier import (an optree import's fragment, keyed by it) is made again.
+ */
+export const IMPORT_VERSION = 1;
+
 /** The importers' own defaults, as ImportChoices. */
 export const DEFAULT_IMPORT_CHOICES: Readonly<ImportChoices> = Object.freeze({ dropDegenerate: true,
   octNormals: true, repairNestedEdges: true, creaseAngle: 30 });

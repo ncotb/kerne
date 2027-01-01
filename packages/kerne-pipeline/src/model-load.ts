@@ -399,6 +399,11 @@ export function meshable(scene: Scene): number[] {
   return scene.parts.flatMap((p, i) => (p.brep && placed.has(i) ? [i] : []));
 }
 
+/** The placed brep parts without a mesh in `slot`: what meshing an optree's scene has to do (the rest kept as is). */
+export function partsLackingMesh(scene: Scene, slot: Slot): number[] {
+  return meshable(scene).filter((i) => !scene.parts[i]![slot]);
+}
+
 /** The buffers of the scene's file meshes (Part.meshesFromFile), once each, to transfer. */
 export function fileBuffers(scene: Scene): ArrayBuffer[] {
   return [...new Set(scene.parts.flatMap((p) => (p.meshesFromFile ?? []).flatMap((m) => meshBuffers(m))))];
@@ -626,13 +631,14 @@ const judgedUnder = new WeakMap<Mesh, string>();
  * (`files`, giving back the meshes `borrowed` from the page), measured where it has no measures or was healed now, and
  * its model handed back (`held`); the parts with none, or none chosen, meshed. A part drawing a mesh already (Mesh
  * again's keep rule) is held as it is. `before` is waited for before the end; `edges`, how edges are found for meshes
- * without their own; `said`, diagnostics to end with (before healing's and meshing's).
+ * without their own; `said`, diagnostics to end with (before healing's and meshing's); `parts`, only these of the
+ * placed brep parts (partsLackingMesh's, say), the others left exactly as they are (default all of them).
  */
 export async function meshModelIn(scene: Scene, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get' | 'describe'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
   cancelled: () => boolean, before: Promise<unknown> = Promise.resolve(), edges?: EdgeDetection,
-  said: readonly Diagnostic[] = [], borrowed: Set<Mesh> = new Set()): Promise<void> {
-  const brep = meshable(scene);
+  said: readonly Diagnostic[] = [], borrowed: Set<Mesh> = new Set(), parts?: readonly number[]): Promise<void> {
+  const only = parts && new Set(parts), brep = meshable(scene).filter((i) => !only || only.has(i));
   needModels(scene, brep);
   if (!brep.length) {
     await before;
@@ -697,7 +703,7 @@ export async function meshModelIn(scene: Scene, settings: TessellationSettings, 
   const healing = healIn(scene, settings, pool, n, (e) => {
     if (e.type === 'healed') healedNow.add(e.part);
     emit(e);
-  }, cancelled, ready);
+  }, cancelled, ready, only ? brep : undefined);
   const decided = healing.then(async () => {
     for (const i of withFiles) if (!started.has(i)) decisions.push(decide(i));
     halt();
