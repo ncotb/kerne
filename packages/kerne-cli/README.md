@@ -148,37 +148,46 @@ On the largest corpus file (59 MB, 537k instances), raw output takes 1.2 s and s
 
 ## `kerne-cli pack` and `unpack`: kerne's own file
 
-kerne's own file has two forms with the same content ([`kerne-file`](https://github.com/ncotb/kerne/blob/main/packages/kerne-file/README.md)): one packed file, and a pair, the operation tree's text as a file of its own (for diffs and version control) with a binary beside it that holds everything else. `pack` makes the packed file from a pair, `unpack` the pair from a packed file.
+kerne's own file has two forms with the same content ([`kerne-file`](https://github.com/ncotb/kerne/blob/main/packages/kerne-file/README.md)): one packed file (`.kzip`), and a pair, the operation tree's text as a file of its own (`.kops`, for diffs and version control) with a binary beside it (`.kscn`) that holds everything else. `pack` makes the packed file from a pair, `unpack` the pair from a packed file.
 
 ```
-Usage: kerne-cli pack -o <packed file> <text file> <binary file>
+Usage: kerne-cli pack [options] <file.kops> [<binary file>]
 
-Packs a kerne file's pair, the operation tree's text and the binary beside it, into one file. The binary's
-entries are moved as they are stored, so packing and unpacking change no bytes of the text or of any blob.
+Packs a kerne file's pair, the operation tree's text (.kops) and the binary beside it (.kscn), into one
+packed file (.kzip). The binary's entries are moved as they are stored, so packing and unpacking change no
+bytes of the text or of any blob.
 
 Options:
-  -o, --output <file>    the packed file to write (required)
+  -o, --output <file>    the packed file to write (default: the text file's name, as .kzip)
+  -f, --force            overwrite a file that is there under a default name
   -h, --help             show this help
+
+Without a binary file, the binary is the text file's name as .kscn. The defaults need a text file named
+.kops. A file named with -o is overwritten without asking.
 ```
 
 ```
-Usage: kerne-cli unpack -o <text file> -b <binary file> <packed file>
+Usage: kerne-cli unpack [options] <file.kzip>
 
-Unpacks a packed kerne file into its pair: the operation tree's text, for diffs and version control, and the
-binary beside it, which holds everything else.
+Unpacks a packed kerne file (.kzip) into its pair: the operation tree's text (.kops), for diffs and version
+control, and the binary beside it (.kscn), which holds everything else.
 
 Options:
-  -o, --output <file>    the text file to write (required)
-  -b, --binary <file>    the binary file to write (required)
+  -o, --output <file>    the text file to write (default: the packed file's name, as .kops)
+  -b, --binary <file>    the binary file to write (default: the packed file's name, as .kscn)
+  -f, --force            overwrite a file that is there under a default name
   -h, --help             show this help
+
+The defaults need a packed file named .kzip. A file named with -o or -b is overwritten without asking.
 ```
 
 ```sh
-kerne-cli unpack bracket.kerne -o bracket.txt -b bracket.bin    # the pair: edit or diff bracket.txt
-kerne-cli pack bracket.txt bracket.bin -o bracket.kerne         # one file again, with the text as it is now
+kerne-cli unpack bracket.kzip                     # bracket.kops and bracket.kscn: edit or diff bracket.kops
+kerne-cli pack --force bracket.kops               # bracket.kzip again, with the text as it is now
+kerne-cli pack notes.txt store.bin -o out.kzip    # any names, each given
 ```
 
-Entries move as they are stored, nothing inflated or deflated again, so either command's output is byte for byte what writing that form directly gives, and unpacking then packing gives the file back. Neither reads the text: `pack` takes any text file's bytes, so an edited text packs with the binary it was unpacked beside. A binary that already holds a text has it replaced. Each file is read whole into memory. The exit code is 0 on success, 1 for a usage error, 2 where a file can't be read or written or is no container (`unpack` of a file with no text too); `unpack` writes nothing unless its input reads.
+Entries move as they are stored, nothing inflated or deflated again, so either command's output is byte for byte what writing that form directly gives, and unpacking then packing gives the file back. Neither reads the text: `pack` takes any text file's bytes, so an edited text packs with the binary it was unpacked beside. A binary that already holds a text has it replaced. Each file is read whole into memory. A file already there under a default name is kept, and the command stops, unless `--force` is given (so unpacking again doesn't write over an edited text); one named with an option is written over. The exit code is 0 on success, 1 for a usage error, 2 where a file can't be read or written, is no container (`unpack` of a file with no text too) or is there already under a default name; `unpack` writes nothing unless its input reads.
 
 ## `kerne-cli convert`: a model to glTF, 3MF, STL, OBJ or STEP
 
