@@ -16,6 +16,14 @@ export interface RefusalData {
   'session.busy': { command: string; work: WorkKind };
   /** No work is under way to cancel. */
   'session.noWork': Record<string, never>;
+  /** A source is open, and the command is for an optree. */
+  'session.noTree': { command: string };
+  /**
+   * An edit of the optree can't be made: `index`, which of the command's; `why`, the optree's own refusal or reading
+   * of its text (`problem`: kerne-optree's, with its code and data), or text that holds the rollback bar or a record
+   * (`notNodes`), no node (`empty`), or not exactly one operation where one is to be changed (`notOperation`).
+   */
+  'session.edit': { index: number; why: 'optree' | 'notNodes' | 'empty' | 'notOperation'; problem?: Json };
   /** Nothing to undo. */
   'session.nothingToUndo': Record<string, never>;
   /** Nothing to redo. */
@@ -36,12 +44,22 @@ export const REFUSAL_MESSAGES: { [C in RefusalCode]: (data: RefusalData[C]) => s
   'session.nothingOpen': (d) => `${d.command}: nothing is open`,
   'session.busy': (d) => `${d.command}: not while ${WORK_WORDS[d.work]}`,
   'session.noWork': () => 'nothing to cancel',
+  'session.noTree': (d) => `${d.command}: a source is open, not an operation tree`,
+  'session.edit': (d) => `edit ${d.index + 1} can't be made: ${EDIT_WORDS[d.why](d.problem)}`,
   'session.nothingToUndo': () => 'nothing to undo',
   'session.nothingToRedo': () => 'nothing to redo',
 };
 
-const WORK_WORDS: Record<WorkKind, string> = { open: 'a file is opening', mesh: 'the scene is meshing',
+const WORK_WORDS: Record<WorkKind, string> = { run: 'the operations are running', load: 'a file is loading',
+  save: 'a save is under way', open: 'a file is opening', mesh: 'the scene is meshing',
   detect: 'mesh edges are being detected', export: 'an export is under way' };
+
+const EDIT_WORDS: Record<RefusalData['session.edit']['why'], (problem: Json | undefined) => string> = {
+  optree: (p) => String((p as { message?: Json } | undefined)?.message ?? 'refused'),
+  notNodes: () => 'its text holds more than operations and groups',
+  empty: () => 'its text holds no node',
+  notOperation: () => 'its text is not one operation',
+};
 
 /**
  * A host's own refusal of a command (a source it can't read: SessionOptions.checkOpen): a code of the host's, not

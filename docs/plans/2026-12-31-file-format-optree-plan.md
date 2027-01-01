@@ -81,7 +81,17 @@ Step 0 measures the costs this rests on (copying and grafting the structure of t
 | ender3-printer | 295 | 0.9 ms | 2.9 ms | 0.8 ms |
 | synthetic: 2,000 components of 100 part references | 202,000 | 46 ms | 217 ms | 59 ms |
 
-The demos' structures are small, so the cost is the copy's, linear in the placements: a bar move is about one copy. A checkpoint after each import and stretch, every 32 operations and at the end, 16 kept, is the executor's default; nothing here asks for another spacing. Not measured yet: a fragment's and the part store's sizes against today's memory (step 3 makes them).
+The demos' structures are small, so the cost is the copy's, linear in the placements: a bar move is about one copy. A checkpoint after each import and stretch, every 32 operations and at the end, 16 kept, is the executor's default; nothing here asks for another spacing.
+
+A fragment's and the part store's sizes (imports with healing off, so no analyses; the same host):
+
+| Source | File | Parts | Models in memory | The part store's entries, as saved | The fragment, as saved |
+|---|---|---|---|---|---|
+| ender3-printer | 9.3 MB | 99 | 9.0 MB | 9.0 MB | 0.96 MB |
+| ftc-23511-decode | 21.2 MB | 482 | 48.5 MB | 48.6 MB | 1.34 MB |
+| sit-stand-ap242 | 8.6 MB | 45 | 9.5 MB | 9.5 MB | 0.23 MB |
+
+The part store holds each part's geometry itself, not a copy: it adds no memory beside the scene's, and a saved file's parts are the models' size (before the container's compression). A fragment is the structure alone, a few percent of that.
 
 ### Operation types
 
@@ -189,6 +199,21 @@ Each ends with its tests passing, planted bugs caught and its notes updated.
 10. **Recordings, the browser check, the documents and the backlog.**
 
 Steps 1 and 2 need nothing from the others and can start together; 3 and 4 follow 2; 5 follows 3; the viewer's steps follow 5.
+
+## Step 5 in detail
+
+**Built, in kerne-session** (its README, "The optree"): the optree, its file and `unsaved` in `Shared`; the commands `new`, `load`, `edit` (a list of `TreeEdit`, all or none, applied on every side by `applyEdits`) and `save`; undo and redo of edits; overrides and selection keyed by stable names (`a1.3/a1.57`, then a detail's path), gone with the operations deleted; overrides as the text's `appearance` records (`recordsOf`, `overridesOf`); the work kinds `run`, `load` and `save`; `WorkHost.source`, an import's source bytes by name, size and hash. The commands `open`, `detection` and `detect` and the work kinds `open` and `detect` stay until the viewer has moved off them (steps 7 to 9) and go in step 10, so the viewer and its checks keep working meanwhile; a source opened and an optree each take the other's place.
+
+**To build, in kerne-pipeline** (`createPipeline`, the worker pipeline, `client-events.ts`):
+
+- **`run`:** the optree in `host.shared.optree` run into the scene. The pipeline keeps a `Fragments`, a `PartStore` and an `Executor` between works. Imports are prepared first (`prepareImports`, their sources through `importSources` over the loaded file's kept sources and `host.source`), then the executor runs with `importRunner`. It says, in order: `ran` (each operation's outcome with its problem and diagnostics, and the names table, each operation's offset and limit, so a client can turn stable names into scene ids and back; in blobs where they grow with the tree), `scene`, a `mesh`, `held` or `files` event for each part meshed in this run, and `done`.
+- **Only what lacks a mesh is meshed.** The pipeline keeps each part's meshes, measures and facts by the part's content key and the meshing parameters, and gives them back to the parts of each new scene; a run after an edit that adds no geometry meshes nothing. The `scene` event's blob names, for each part, what it already has (its mesh, model, measures, file facts, found edges), so no per-part event is said again for a part that is as it was and a joining client still gets everything (the session drops its kept per-part events at each `scene`).
+- **A stretch that cannot keep a B-rep** copies the meshes its part has when it runs. To settle in this step: mesh that part before the stretch runs, or run the stretch again once the part is meshed.
+- **`load`:** the file's bytes through `host.read` (the packed file, or the text with its binary), `loadFile`, then `{ type: 'tree', text }` with the text as read (its `appearance` lines become the session's overrides), then as a run. A text that does not parse fails the work with the problems as its detail. `healRest` runs once for the parts a fragment lists as unhealed; the `mesh` work runs it too, which is the user's way to ask again.
+- **`save`:** `saveFile` on the optree with `recordsOf(host.shared.overrides)` as its records and each line's tree paths as its comment; the request says the form (packed, or the pair) and the name; the bytes go to `host.blobs` and are named in the end's detail as an export's are; `{ type: 'saved', file? }` is said once written. With it, what step 4 left: the scene at the bar as a blob, the slot meshes where the request asks, and the files a kept source names beside it.
+- **The worker pipeline** carries the optree to its worker as text.
+
+Then the server (`kerne-cli serve`): `checkLoad`, `WorkHost.source` over its roots and uploads, a way for a client to learn a server-side file's size and hash for an import line, and what it keeps for `Session.trees()`. That is step 6's, with `convert` and `run`.
 
 ## Not in this plan
 

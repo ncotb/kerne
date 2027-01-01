@@ -8,11 +8,52 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 /** A node's appearance override: its slots, whatever the viewer keeps in them. */
 export type Override = { [slot: string]: Json };
 
-/** A node (by its tree path) and its override; null, none. */
+/**
+ * A node and its override; null, none. The node is named by a key that is the clients' and the host's to read: under
+ * an optree, the stable names of the placements from a root down to it, joined by `/` (`a1.3/a1.57`), then whatever
+ * names a detail below a part (records.ts); under a source opened, its tree path.
+ */
 export type OverrideChange = [path: string, override: Override | null];
 
-/** What a session's work is: a file opened, the scene meshed again, mesh edges detected, an export. */
-export type WorkKind = 'open' | 'mesh' | 'detect' | 'export';
+/**
+ * What a session's work is: the optree run into a scene (`run`), a file of kerne's own read and its optree run
+ * (`load`), the optree and what it is made of written (`save`), a source opened, the scene meshed again, mesh edges
+ * detected, an export.
+ */
+export type WorkKind = 'run' | 'load' | 'save' | 'open' | 'mesh' | 'detect' | 'export';
+
+/** A place in the optree: before the child of that index in the group of that id, or in the top level. */
+export interface TreePlace {
+  /** The group's id; none, the top level. */
+  parent?: string;
+  /** The index among its children the first node placed takes. */
+  index: number;
+}
+
+/** One change to the optree. Nodes travel as the text language's lines, with no header line. */
+export type TreeEdit =
+  /**
+   * Nodes put in: operations and groups, as lines. The ids they are written with only tie them to each other (one
+   * naming what another makes): each gets an id the tree hasn't had. With no place, they go just above the rollback
+   * bar, or at the end where there is none.
+   */
+  | { op: 'insert'; text: string; at?: TreePlace }
+  /** Nodes taken out, groups with everything in them. */
+  | { op: 'remove'; ids: string[] }
+  /** A node moved, the place counted with the node taken out. */
+  | { op: 'move'; id: string; at: TreePlace }
+  /** An operation replaced by the one its line gives, which carries its id. */
+  | { op: 'change'; text: string }
+  /** Nodes suppressed or not. */
+  | { op: 'suppress'; ids: string[]; suppressed: boolean }
+  /** Neighbouring nodes gathered into a new group. */
+  | { op: 'group'; ids: string[]; name: string }
+  /** A group taken away, what it held left in its place. */
+  | { op: 'ungroup'; id: string }
+  /** A group renamed. */
+  | { op: 'rename'; id: string; name: string }
+  /** The rollback bar moved (the place counted with the bar taken out), or taken away with no place. */
+  | { op: 'bar'; at?: TreePlace };
 
 /** Who caused an event. */
 export interface Who {
@@ -24,6 +65,14 @@ export interface Who {
 
 /** What a client asks for. */
 export type Command =
+  /** An empty optree in place of everything: no file, no overrides, no selection. Not undone: the stacks empty. */
+  | { type: 'new' }
+  /** A file of kerne's own (the host's to read) loaded in place of everything. Not undone: the stacks empty. */
+  | { type: 'load'; file: Json }
+  /** The optree changed, by every edit in order or by none of them; the scene run again where that changes it. */
+  | { type: 'edit'; edits: TreeEdit[] }
+  /** The optree and what it is made of written (where, and what goes with it, are the host's to read). */
+  | { type: 'save'; request: Json }
   /** A source (files, import choices, a sub-tree: the host's to read) opened in place of the scene. */
   | { type: 'open'; source: Json }
   /**
@@ -77,10 +126,22 @@ export interface Stacks {
 }
 
 /** The kinds of change undo takes back. */
-export type UndoKind = 'open' | 'settings' | 'appearance' | 'detection';
+export type UndoKind = 'tree' | 'open' | 'settings' | 'appearance' | 'detection';
 
 /** What an event says, without its place in the order. */
 export type EventBody =
+  /**
+   * Everything a file holds replaced: the file it is (none: a new one), the optree as its text, the overrides and
+   * the selection; the scene gone, and a source opened with it. `unsaved`: it differs from what was last saved.
+   */
+  | { type: 'reset'; file?: Json; text: string; overrides: OverrideChange[]; selection: string[]; unsaved?: boolean }
+  /** The optree changed by edits (shared.ts's applyEdits). What named the making of operations now gone goes. */
+  | { type: 'edited'; edits: TreeEdit[] }
+  /**
+   * The optree replaced by a text (an undo, a redo), the overrides and selection kept but for what names the making
+   * of operations the text lacks; `overrides`, those set after that (an undo bringing back what an edit dropped).
+   */
+  | { type: 'tree'; text: string; overrides?: OverrideChange[] }
   /**
    * A source opened: the scene, overrides and selection gone. `restore` (an undo): the overrides and selection as
    * they were with that source, which the scene's own first overrides then don't replace.
@@ -127,10 +188,12 @@ export type SessionEvent = EventBody & {
 /** What the host is to do after a command: start work, or stop the work it started. */
 export type Effect =
   /**
-   * Start work. `open`: the source to open. `mesh`: mesh the scene again. `detect` and `export`: their request.
-   * `by`: who asked (an export's file is theirs). Whatever the work says goes to Session.report under `work`, its
-   * end to Session.end.
+   * Start work. `run`: run the optree as the state holds it. `load`: the file to read. `open`: the source to open.
+   * `mesh`: mesh the scene again. `save`, `detect` and `export`: their request. `by`: who asked (an export's file is
+   * theirs). `fresh`: a run after `new`, so nothing made before it can be come back to (no undo reaches past it)
+   * and the host may drop it all. Whatever the work says goes to Session.report under `work`, its end to
+   * Session.end.
    */
-  | { start: number; kind: WorkKind; by: Who; source?: Json; request?: Json }
+  | { start: number; kind: WorkKind; by: Who; source?: Json; file?: Json; request?: Json; fresh?: true }
   /** Stop the work of that number: nothing it says after counts. */
   | { stop: number };
