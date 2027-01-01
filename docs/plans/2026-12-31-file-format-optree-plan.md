@@ -81,7 +81,17 @@ Step 0 measures the costs this rests on (copying and grafting the structure of t
 | ender3-printer | 295 | 0.9 ms | 2.9 ms | 0.8 ms |
 | synthetic: 2,000 components of 100 part references | 202,000 | 46 ms | 217 ms | 59 ms |
 
-The demos' structures are small, so the cost is the copy's, linear in the placements: a bar move is about one copy. A checkpoint after each import and stretch, every 32 operations and at the end, 16 kept, is the executor's default; nothing here asks for another spacing. Not measured yet: a fragment's and the part store's sizes against today's memory (step 3 makes them).
+The demos' structures are small, so the cost is the copy's, linear in the placements: a bar move is about one copy. A checkpoint after each import and stretch, every 32 operations and at the end, 16 kept, is the executor's default; nothing here asks for another spacing.
+
+A fragment's and the part store's sizes (imports with healing off, so no analyses; the same host):
+
+| Source | File | Parts | Models in memory | The part store's entries, as saved | The fragment, as saved |
+|---|---|---|---|---|---|
+| ender3-printer | 9.3 MB | 99 | 9.0 MB | 9.0 MB | 0.96 MB |
+| ftc-23511-decode | 21.2 MB | 482 | 48.5 MB | 48.6 MB | 1.34 MB |
+| sit-stand-ap242 | 8.6 MB | 45 | 9.5 MB | 9.5 MB | 0.23 MB |
+
+The part store holds each part's geometry itself, not a copy: it adds no memory beside the scene's, and a saved file's parts are the models' size (before the container's compression). A fragment is the structure alone, a few percent of that.
 
 ### Operation types
 
