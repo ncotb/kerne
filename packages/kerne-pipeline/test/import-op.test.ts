@@ -113,6 +113,13 @@ test('the fragment key: what shapes the fragment only', async () => {
   // The fixes off in any order: one key.
   assert.equal(await fragmentKey(params(`import a1 "b" size=1 sha256=${HASH} heal-off=(segmentJoin cornerSplit)`)),
     await fragmentKey(params(`import a1 "b" size=1 sha256=${HASH} heal-off=(cornerSplit segmentJoin)`)));
+  // The names to take in any order, repeated or not: one key; other names, another.
+  const only = async (names: string) => fragmentKey(params(`import a1 "b" size=1 sha256=${HASH} only=(${names})`));
+  const xy = await only('"x" "y"');
+  assert.equal(await only('"y" "x"'), xy);
+  assert.equal(await only('"y" "x" "y"'), xy);
+  assert.notEqual(await only('"x"'), xy);
+  assert.notEqual(await only('"x" "y" "z"'), xy);
   // The versions too.
   assert.notEqual(await fragmentKey(p, { importer: 2, heal: 57 }), await fragmentKey(p, { importer: 1, heal: 57 }));
   assert.notEqual(await fragmentKey(p, { importer: 1, heal: 58 }), await fragmentKey(p, { importer: 1, heal: 57 }));

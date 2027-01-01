@@ -197,9 +197,25 @@ export function detectEdges(scene: Scene, p: Pick<ImportParams, 'edges'>): numbe
   return work;
 }
 
+/** Why an import's fragment couldn't be made, of the kinds a caller tells apart. */
+export type FragmentErrorCode =
+  /** The import heals and its source has parts with B-reps, but no pool was given to heal them in. */
+  | 'noPool';
+
+/** An import's fragment that couldn't be made, of a known kind. */
+export class FragmentError extends Error {
+  /** Its kind. */
+  readonly code: FragmentErrorCode;
+  constructor(code: FragmentErrorCode, message: string) {
+    super(message);
+    this.name = 'FragmentError';
+    this.code = code;
+  }
+}
+
 /** Where an import makes its fragment: the pool healing runs in, and what it's told. */
 export interface FragmentOptions {
-  /** The pool healing runs in (absent: healing off whatever the import asks, for hosts without one). */
+  /** The pool healing runs in: needed where the import heals and its source has B-reps. */
   pool?: Pick<KernePoolBase, 'run'>;
   /** How many parts heal at once. */
   workers?: number;
@@ -211,17 +227,20 @@ export interface FragmentOptions {
   onProgress?: (p: ImportProgress) => void;
   /** Told the healing's events. */
   emit?: (e: ModelEvent) => void;
-  /** Whether to stop: checked between phases. */
+  /** Whether to stop: checked between phases, and by healing between parts; a fragment stopped is none. */
   cancelled?: () => boolean;
 }
 
 /**
  * Makes an import's fragment from its source's bytes: read under its options, what it takes taken, healed (in the
  * pool) as it asks, edges found where the source has none, its ids carried over from `earlier`, its parts put in the
- * store (their geometry the store's). Its diagnostics are the scene's (importing's, healing's, taking's).
- * @throws OpenError (`noSubtree`) where the subtree it takes isn't in the source; whatever the importer throws.
+ * store (their geometry the store's). Its diagnostics are the scene's (importing's, healing's, taking's). Undefined
+ * where `cancelled` stopped it: what a fragment's key says is all done, or there's none.
+ * @throws OpenError (`noSubtree`) where the subtree it takes isn't in the source; FragmentError (`noPool`) where it
+ * heals B-reps and has no pool; whatever the importer throws.
  */
-export async function importFragment(input: ModelInput, p: ImportParams, o: FragmentOptions): Promise<Scene> {
+export async function importFragment(input: ModelInput, p: ImportParams, o: FragmentOptions):
+  Promise<Scene | undefined> {
   const r = p.reading;
   const opts = withImportChoices({ dropDegenerate: r.dropDegenerate, repairNestedEdges: r.repairNestedEdges,
     creaseAngle: r.creaseAngle }, { step: { heal: { heal: false }, ...(r.encoding ? { encoding: r.encoding } : {}),
@@ -230,13 +249,19 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
   const taken = takeOf(imported, p.take);
   if (!taken) throw new OpenError('noSubtree', `no node ${(p.take as { path: string }).path} in the file's tree`);
   const scene = taken;
-  if (o.cancelled?.()) return scene;
+  if (o.cancelled?.()) return undefined;
+  // (Never a fragment left unhealed under a key that says healed; nor healing on this thread.)
+  if (p.heal.on && !o.pool && scene.parts.some((part) => part.brep)) {
+    throw new FragmentError('noPool', 'an import that heals B-reps needs a pool to heal them in');
+  }
   if (p.heal.on && o.pool) {
     const healFixes = Object.fromEntries(HEAL_FIXES.map((f) => [f, !p.heal.off.includes(f)])) as
       Record<(typeof HEAL_FIXES)[number], boolean>;
     const { diagnostics } = await healIn(scene, { heal: true, healFixes, healFit: p.heal.fit }, o.pool,
       Math.max(1, o.workers ?? 1), o.emit ?? (() => {}), o.cancelled ?? (() => false));
     for (const d of diagnostics) scene.diagnostics.push(d);
+    // (Healing stops between parts: those after it as imported.)
+    if (o.cancelled?.()) return undefined;
   }
   detectEdges(scene, p);
   if (o.earlier) carryIds(scene, o.earlier);
@@ -325,8 +350,9 @@ export type Prepared = Map<string, { why: 'noSource' | 'failed'; diagnostics: Di
 /**
  * Makes the fragments an optree's enabled imports need and `fragments` hasn't, one at a time in the tree's order: its
  * source opened by `open` (undefined: it can't be, `noSource`), imported (importFragment, the import's latest fragment
- * its `earlier`), kept under its key. Returns the imports that couldn't be made, for importRunner (a throw while
- * importing, `failed`, with an `import.failed`-free diagnostic list: the error's kind is the caller's to tell).
+ * its `earlier`), kept under its key; stops, keeping nothing of the import at hand, once `cancelled` says so. Returns
+ * the imports that couldn't be made, for importRunner (a throw while importing, `failed`, with `onError`'s
+ * diagnostics: the error's kind, FragmentError's or another's, is the caller's to tell).
  */
 export async function prepareImports(tree: Optree, fragments: Fragments,
   keys: ReadonlyMap<string, { params: ImportParams; key: string } | Problem>,
@@ -346,6 +372,8 @@ export async function prepareImports(tree: Optree, fragments: Fragments,
     try {
       const earlier = fragments.latest(op.id);
       const f = await importFragment(input, k.params, { ...o, ...(earlier ? { earlier } : {}) });
+      // (Stopped: nothing kept, nothing said; made when prepared again.)
+      if (!f) break;
       fragments.set(k.key, f, op.id);
     } catch (e) {
       out.set(op.id, { why: 'failed', diagnostics: onError?.(op.id, e) ?? [] });

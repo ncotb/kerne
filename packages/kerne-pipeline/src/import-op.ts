@@ -72,8 +72,8 @@ export type ImportDefaults = Omit<ImportParams, 'source' | 'under' | 'placement'
 /** The defaults of each optree format version that has `import`. */
 export const IMPORT_DEFAULTS: { readonly [version: number]: Readonly<ImportDefaults> } = {
   // (Written out, not read from cad-heal: its defaults may change; version 1's mean what they meant.)
-  1: Object.freeze<ImportDefaults>({ take: { kind: 'all' }, heal: { on: true, off: ['pcurveMissingOnPlane', 'pcurveMissingOnElementary',
-    'pcurveMissingOnFreeForm', 'shortEdgeCollapse', 'cornerSplit'], fit: 0.0025 },
+  1: Object.freeze<ImportDefaults>({ take: { kind: 'all' }, heal: { on: true, off: ['pcurveMissingOnPlane',
+    'pcurveMissingOnElementary', 'pcurveMissingOnFreeForm', 'shortEdgeCollapse', 'cornerSplit'], fit: 0.0025 },
     reading: { dropDegenerate: true, repairNestedEdges: true, creaseAngle: 30 },
     edges: { angle: EDGE_ANGLE, grid: EDGE_GRID_MM }, keep: false }),
 };
@@ -269,12 +269,15 @@ export const FRAGMENT_VERSIONS: Readonly<FragmentVersions> = Object.freeze({ imp
 
 /**
  * An import's fragment key: SHA-256 in hex over what shapes the fragment, in one canonical form: the source's hash,
- * what is taken, healing's options (its fixes sorted), the importers' choices, edge detection's, and the importers'
- * and healing's versions. Not the operation's id, where it goes (`under`, the placement), `keep`, nor the source's
- * name, URL or size: an import copied or placed elsewhere grafts the same fragment.
+ * what is taken (names to take sorted, each once), healing's options (its fixes sorted), the importers' choices,
+ * edge detection's, and the importers' and healing's versions. Not the operation's id, where it goes (`under`, the
+ * placement), `keep`, nor the source's name, URL or size: an import copied or placed elsewhere grafts the same
+ * fragment.
  */
 export async function fragmentKey(p: ImportParams, versions: FragmentVersions = FRAGMENT_VERSIONS): Promise<string> {
-  const canonical = JSON.stringify({ sha256: p.source.sha256, take: p.take,
+  // (Names to take as a set: their order and repeats take the same definitions.)
+  const take = p.take.kind === 'only' ? { kind: 'only', names: [...new Set(p.take.names)].sort() } : p.take;
+  const canonical = JSON.stringify({ sha256: p.source.sha256, take,
     heal: { on: p.heal.on, off: [...p.heal.off].sort(), fit: p.heal.fit },
     reading: { dropDegenerate: p.reading.dropDegenerate, repairNestedEdges: p.reading.repairNestedEdges,
       creaseAngle: p.reading.creaseAngle, encoding: p.reading.encoding ?? 'auto' },
