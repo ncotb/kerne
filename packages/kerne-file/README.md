@@ -40,8 +40,8 @@ A container is a zip archive, so any zip tool lists and extracts one:
 
 The two forms of a kerne file are this one thing:
 
-- **Packed:** one archive with the text and the blobs.
-- **A pair:** the text as a file of its own, for diffs and version control, and beside it the binary, the same archive without `optree.txt`.
+- **Packed** (`.kzip`, `PACKED_EXTENSION`): one archive with the text and the blobs.
+- **A pair:** the text as a file of its own (`.kops`, `TEXT_EXTENSION`), for diffs and version control, and beside it under the same name the binary (`.kscn`, `BINARY_EXTENSION`), the same archive without `optree.txt`.
 
 So `pack` and `unpack` turn one into the other by moving entries as they are stored, inflating nothing, and the results are byte for byte what writing that form directly gives. The container knows nothing of what a blob holds: a kind a build does not know is listed, read, and carried like any other, as is an entry that names no blob at all.
 

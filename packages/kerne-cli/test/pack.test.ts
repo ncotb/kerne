@@ -100,6 +100,57 @@ test('pack and unpack: a file larger than the streams buffer, whole through both
   assert.ok(fs.readFileSync(at('big2.kerne')).equals(fs.readFileSync(at('big.kerne'))));
 });
 
+test('pack and unpack: the default names, by the extensions; a file there already kept unless forced', async () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'names-'));
+  const d = (name: string) => path.join(dir, name);
+  fs.writeFileSync(d('a.kops'), TEXT);
+  fs.writeFileSync(d('a.kscn'), BINARY);
+  assert.deepEqual(await run(pack as Run, [d('a.kops')]), { code: 0, stdout: '', stderr: '' });
+  assert.ok(fs.readFileSync(d('a.kzip')).equals(PACKED));
+  // The packed file is there now: kept, and said by name, until forced. An explicit name is written regardless.
+  const edited = new TextEncoder().encode('kerne 1 next=1\n');
+  fs.writeFileSync(d('a.kops'), edited);
+  const kept = await run(pack as Run, [d('a.kops')]);
+  assert.deepEqual([kept.code, kept.stdout], [2, '']);
+  assert.ok(kept.stderr.includes(d('a.kzip')));
+  assert.ok(fs.readFileSync(d('a.kzip')).equals(PACKED));
+  assert.equal((await run(pack as Run, [d('a.kops'), '-o', d('a.kzip')])).code, 0);
+  assert.ok(fs.readFileSync(d('a.kzip')).equals(whole(writeContainer(edited, blobs()))));
+  fs.writeFileSync(d('a.kops'), TEXT);
+  assert.equal((await run(pack as Run, ['--force', d('a.kops')])).code, 0);
+  assert.ok(fs.readFileSync(d('a.kzip')).equals(PACKED));
+  // A binary named beside a .kops still gives the default output; an upper-case extension is the extension.
+  fs.writeFileSync(d('B.KOPS'), TEXT);
+  assert.equal((await run(pack as Run, [d('B.KOPS'), d('a.kscn')])).code, 0);
+  assert.ok(fs.readFileSync(d('B.kzip')).equals(PACKED));
+
+  // unpack: both default names; each guarded by itself, and only where it is the default.
+  fs.writeFileSync(d('c.kzip'), PACKED);
+  assert.deepEqual(await run(unpack as Run, [d('c.kzip')]), { code: 0, stdout: '', stderr: '' });
+  assert.ok(fs.readFileSync(d('c.kops')).equals(TEXT) && fs.readFileSync(d('c.kscn')).equals(BINARY));
+  for (const [there, argv] of [['c.kops', ['-b', d('x.kscn')]], ['c.kscn', ['-o', d('x.kops')]]] as const) {
+    fs.writeFileSync(d(there), 'mine');
+    const r = await run(unpack as Run, [d('c.kzip'), ...argv]);
+    assert.deepEqual([r.code, r.stdout], [2, ''], there);
+    assert.ok(r.stderr.includes(d(there)), there);
+    assert.equal(fs.readFileSync(d(there), 'utf8'), 'mine');
+    assert.ok(!fs.existsSync(d('x.kscn')) && !fs.existsSync(d('x.kops')), there);
+    assert.equal((await run(unpack as Run, [d('c.kzip'), '-f'])).code, 0);
+    assert.ok(fs.readFileSync(d('c.kops')).equals(TEXT) && fs.readFileSync(d('c.kscn')).equals(BINARY));
+  }
+  // Both named: neither default is looked at, so the files there are left alone.
+  fs.writeFileSync(d('c.kops'), 'mine');
+  assert.equal((await run(unpack as Run, [d('c.kzip'), '-o', d('y.kops'), '-b', d('y.kscn')])).code, 0);
+  assert.equal(fs.readFileSync(d('c.kops'), 'utf8'), 'mine');
+  assert.ok(fs.readFileSync(d('y.kops')).equals(TEXT) && fs.readFileSync(d('y.kscn')).equals(BINARY));
+  // Named files that are there are written over, each of the two.
+  fs.writeFileSync(d('y.kops'), 'old');
+  assert.equal((await run(unpack as Run, [d('c.kzip'), '-o', d('y.kops'), '-b', d('z.kscn')])).code, 0);
+  fs.writeFileSync(d('y.kscn'), 'old');
+  assert.equal((await run(unpack as Run, [d('c.kzip'), '-o', d('z.kops'), '-b', d('y.kscn')])).code, 0);
+  assert.ok(fs.readFileSync(d('y.kops')).equals(TEXT) && fs.readFileSync(d('y.kscn')).equals(BINARY));
+});
+
 test('pack and unpack: usage errors exit 1 with the usage on standard error and write nothing', async () => {
   const packHelp = await run(pack as Run, ['--help']), unpackHelp = await run(unpack as Run, ['-h']);
   assert.deepEqual([packHelp.code, packHelp.stderr, unpackHelp.code, unpackHelp.stderr], [0, '', 0, '']);

@@ -10,6 +10,13 @@ import { fileProblem, type FileProblem } from './codes.ts';
 /** The text's entry. */
 export const TEXT_NAME = 'optree.txt';
 
+/** The extension of a packed file's name. */
+export const PACKED_EXTENSION = '.kzip';
+/** The extension of a pair's text file's name. */
+export const TEXT_EXTENSION = '.kops';
+/** The extension of a pair's binary file's name. */
+export const BINARY_EXTENSION = '.kscn';
+
 /** A blob: what it is and which one. */
 export interface Blob {
   /** Its kind: lower-case letters, digits and `-`. */
