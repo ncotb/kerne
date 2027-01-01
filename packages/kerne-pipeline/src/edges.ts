@@ -50,6 +50,22 @@ export function detectionProblem(d: EdgeDetection): string {
  */
 export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<number> | undefined,
   thresholdAngle: number, scale: number): Float32Array {
+  return findEdgeSegments(positions, indices, thresholdAngle, scale).positions;
+}
+
+/** findEdges' segments, told apart: the sharp ones first, then the boundaries. */
+export interface EdgeSegments {
+  /** The segments' points, as findEdges gives them: the sharp ones', then the boundaries'. */
+  positions: Float32Array;
+  /** How many of the segments are sharp (shared by two triangles): those first. */
+  sharp: number;
+  /** Each sharp segment's cosine of the angle between its two triangles' normals. */
+  cosines: Float32Array;
+}
+
+/** findEdges, saying which segments are sharp and how sharp. */
+export function findEdgeSegments(positions: ArrayLike<number>, indices: ArrayLike<number> | undefined,
+  thresholdAngle: number, scale: number): EdgeSegments {
   const n = Math.floor(positions.length / 3);
   // Each vertex's grid point, numbered (KeyIndex, not a Map: a large mesh has more than a Map's 2^24 entries).
   const canon = new Int32Array(n);
@@ -64,7 +80,7 @@ export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<numbe
   // normal, and whether it's been met from the other side since (then it's no boundary).
   const edges = new KeyIndex(2);
   let corners = new Int32Array(64), normals = new Float32Array(96), met = new Uint8Array(32);
-  let out = new Float32Array(48), m = 0;
+  let out = new Float32Array(48), m = 0, cosines = new Float32Array(8), sharp = 0;
   const push = (i: number) => {
     if (m + 3 > out.length) {
       const o = new Float32Array(2 * out.length); o.set(out); out = o;
@@ -94,10 +110,14 @@ export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<numbe
       const next = (j + 1) % 3;
       const sibling = edges.get(grid[next]!, grid[j]!);
       if (sibling >= 0 && !met[sibling]) {
-        if (nx * normals[3 * sibling]! + ny * normals[3 * sibling + 1]! + nz * normals[3 * sibling + 2]!
-          <= thresholdDot) {
+        const dot = nx * normals[3 * sibling]! + ny * normals[3 * sibling + 1]! + nz * normals[3 * sibling + 2]!;
+        if (dot <= thresholdDot) {
           push(corner[j]!);
           push(corner[next]!);
+          if (sharp >= cosines.length) {
+            const c2 = new Float32Array(2 * cosines.length); c2.set(cosines); cosines = c2;
+          }
+          cosines[sharp++] = dot;
         }
         met[sibling] = 1;
       } else if (edges.get(grid[j]!, grid[next]!) < 0) {
@@ -118,5 +138,5 @@ export function findEdges(positions: ArrayLike<number>, indices: ArrayLike<numbe
     push(corners[2 * e]!);
     push(corners[2 * e + 1]!);
   }
-  return out.slice(0, m);
+  return { positions: out.slice(0, m), sharp, cosines: cosines.slice(0, sharp) };
 }

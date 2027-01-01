@@ -14,7 +14,7 @@ export { copyStructure, type EditCode, type EditProblem, type EditResult, type G
   type SceneNodeRef } from './edit.ts';
 export { IdMap, KeyIndex, pointKey } from './coincident.ts';
 export { identity, multiply, scaling, Y_UP_METRES, yUpFrame, LENGTH_UNITS, type LengthUnitName, instances,
-  partInstances, placedNumbers, type PlacedNumbers, dropUnplaced, sceneProblems, type SceneProblem,
+  partInstances, placedNumbers, type PlacedNumbers, dropUnplaced, keepDefinitions, sceneProblems, type SceneProblem,
   type SceneProblemKind, validate, type ComponentInstance,
   type PartInstance } from './walk.ts';
 export { badFaces, FallbackTessellator, judgeResult, pastLimits, type Verdict } from './fallback.ts';

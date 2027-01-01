@@ -2,8 +2,8 @@
 // placedNumbers. Expectations by hand from unplaced.ts's fixtures.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dropUnplaced, exportView, identity, instances, partInstances, placedNumbers, sceneBounds, sceneProblems,
-  TreePaths, type Scene } from '../src/index.ts';
+import { dropUnplaced, exportView, identity, instances, keepDefinitions, partInstances, placedNumbers, sceneBounds,
+  sceneProblems, TreePaths, type Scene } from '../src/index.ts';
 import { placedScene, withUnplaced } from './unplaced.ts';
 
 test('a scene with a part and a component placed nowhere is valid', () => {
@@ -87,4 +87,23 @@ test('dropUnplaced: layers\', overrides\' and copies\' references to dropped par
   assert.deepEqual(u.overrides[0]!.faceMaterials, [{ part: 1, face: 1, material: 1 }]);
   assert.deepEqual(u.parts.map((x) => x.stretched), [{ stretch }, { stretch, of: 0 }]);
   assert.deepEqual(sceneProblems(u), []);
+});
+
+test('keepDefinitions: the flagged kept, every index moved; a placement of what is dropped left at -1', () => {
+  const s = placedScene();
+  // Keep b and asm: a and top go.
+  const dropped = keepDefinitions(s, { components: [1, 0], parts: [0, 1] });
+  assert.deepEqual(dropped, { components: 1, parts: 1 });
+  assert.deepEqual(s.parts.map((p) => p.name), ['b']);
+  assert.deepEqual(s.components.map((c) => c.name), ['asm']);
+  // asm's placements of a (gone: -1) and b (now 0).
+  assert.deepEqual(s.components[0]!.parts.map((r) => r.part), [-1, 0]);
+  // The roots: top (gone) -1, asm 0; the root part b 0; the layer's a goes, its face on b moves.
+  assert.deepEqual(s.roots.map((o) => o.component), [-1, 0]);
+  assert.deepEqual(s.rootParts!.map((r) => r.part), [0]);
+  assert.deepEqual([s.layers[0]!.parts, s.layers[0]!.faces], [[], [{ part: 0, face: 1 }]]);
+  // Everything kept: nothing changes.
+  const t = placedScene();
+  assert.deepEqual(keepDefinitions(t, { components: [1, 1], parts: [1, 1] }), { components: 0, parts: 0 });
+  assert.deepEqual(t, placedScene());
 });

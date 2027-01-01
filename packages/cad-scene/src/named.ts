@@ -232,6 +232,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.meshRecordsRefused': none,
   'import.styleByContext': none,
   'import.emptyAssemblies': (x) => many('entity', x.ids),
+  'import.namesUnmatched': none,
   'import.stretchesBaked': none,
   'import.brepNotStretched': none,
   'import.brepStretched': (x) => carried(x.code, x.data),

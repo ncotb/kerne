@@ -125,18 +125,38 @@ export function placedNumbers(scene: Scene): PlacedNumbers {
 
 /**
  * Drops the definitions the scene places nowhere (placedNumbers), every index into the tables moved to its new place
- * (placements', layers', overrides' face materials', copies' `stretched.of`; an `of` whose part is dropped goes).
- * Overrides' paths run through placed components only, so they stay. For a caller with no use for definitions placed
- * nowhere (an export: exporters skip them), so none is healed, meshed or judged. Returns how many of each it dropped.
+ * (keepDefinitions). Overrides' paths run through placed components only, so they stay. For a caller with no use for
+ * definitions placed nowhere (an export: exporters skip them), so none is healed, meshed or judged. Returns how many
+ * of each it dropped.
  */
 export function dropUnplaced(scene: Scene): { components: number; parts: number } {
-  const n = placedNumbers(scene), np = scene.parts.length, nc = scene.components.length;
-  const comps = scene.components.filter((_, i) => n.components[i]! >= 0);
-  const parts = scene.parts.filter((_, i) => n.parts[i]! >= 0);
+  const n = placedNumbers(scene);
+  return keepDefinitions(scene, { components: n.components.map((x) => (x >= 0 ? 1 : 0)),
+    parts: n.parts.map((x) => (x >= 0 ? 1 : 0)) });
+}
+
+/**
+ * Keeps the components and parts flagged (non-zero), dropping the rest, every index into the tables moved to its new
+ * place: placements', layers', overrides' face materials', copies' `stretched.of` (an `of`, a layer's part or a face
+ * material of a part dropped goes). The caller keeps what a kept placement places, roots' and root parts' included
+ * (a placement of something dropped is left pointing at -1, which validate reports); overrides are left as they are.
+ * Returns how many of each it dropped.
+ */
+export function keepDefinitions(scene: Scene, keep: { components: ArrayLike<number>; parts: ArrayLike<number> }):
+  { components: number; parts: number } {
+  const np = scene.parts.length, nc = scene.components.length;
+  const rank = (flags: ArrayLike<number>, n: number) => {
+    const out = new Int32Array(n).fill(-1);
+    let k = 0;
+    for (let i = 0; i < n; i++) if (flags[i]) out[i] = k++;
+    return out;
+  };
+  const pr = rank(keep.parts, np), cr = rank(keep.components, nc);
+  const comps = scene.components.filter((_, i) => cr[i]! >= 0), parts = scene.parts.filter((_, i) => pr[i]! >= 0);
   const dropped = { components: nc - comps.length, parts: np - parts.length };
   if (!dropped.components && !dropped.parts) return dropped;
-  const part = (i: number) => (i >= 0 && i < np ? n.parts[i]! : i), keep = (i: number) => part(i) !== -1;
-  const component = (i: number) => (i >= 0 && i < nc ? n.components[i]! : i);
+  const part = (i: number) => (i >= 0 && i < np ? pr[i]! : i), kept = (i: number) => part(i) !== -1;
+  const component = (i: number) => (i >= 0 && i < nc ? cr[i]! : i);
   for (const c of comps) {
     for (const o of c.children) o.component = component(o.component);
     for (const r of c.parts) r.part = part(r.part);
@@ -144,16 +164,16 @@ export function dropUnplaced(scene: Scene): { components: number; parts: number 
   for (const o of scene.roots) o.component = component(o.component);
   for (const r of scene.rootParts ?? []) r.part = part(r.part);
   for (const l of scene.layers) {
-    l.parts = l.parts.filter(keep).map(part);
-    l.faces = l.faces.filter((f) => keep(f.part)).map((f) => ({ ...f, part: part(f.part) }));
+    l.parts = l.parts.filter(kept).map(part);
+    l.faces = l.faces.filter((f) => kept(f.part)).map((f) => ({ ...f, part: part(f.part) }));
   }
   for (const o of scene.overrides) {
-    if (o.faceMaterials) o.faceMaterials = o.faceMaterials.filter((f) => keep(f.part)).map((f) => ({ ...f,
+    if (o.faceMaterials) o.faceMaterials = o.faceMaterials.filter((f) => kept(f.part)).map((f) => ({ ...f,
       part: part(f.part) }));
   }
   for (const p of parts) {
     if (p.stretched?.of === undefined) continue;
-    p.stretched = keep(p.stretched.of) ? { ...p.stretched, of: part(p.stretched.of) }
+    p.stretched = kept(p.stretched.of) ? { ...p.stretched, of: part(p.stretched.of) }
       : { stretch: p.stretched.stretch };
   }
   scene.components = comps;

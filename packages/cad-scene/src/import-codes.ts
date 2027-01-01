@@ -197,6 +197,8 @@ export interface ImportDiagnosticData {
    * product definition's, say), all of them.
    */
   'import.emptyAssemblies': { count: number; ids: number[] };
+  /** An import taking named definitions (kerne-pipeline's `only`): the names no part or component has, in order. */
+  'import.namesUnmatched': { names: string[] };
   /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
@@ -434,6 +436,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.styleByContext': ({ kind }) => STYLE_BY_CONTEXT_WORDS[kind],
     'import.emptyAssemblies': ({ count: n, ids }) => `${n === 1 ? 'an empty assembly' : `${n} empty assemblies`} `
       + `(nothing drawn beneath) left out${ids.length ? ` (${namedIds(ids)})` : ''}`,
+    'import.namesUnmatched': ({ names }) => `no part or component named ${names.map((n) => JSON.stringify(n))
+      .join(', ')} to take`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '
