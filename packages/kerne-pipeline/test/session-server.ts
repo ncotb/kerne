@@ -5,7 +5,7 @@ import { openBrep } from '@ncotb/cad-brep';
 import { sha256, type TessellationResult, type Tessellator } from '@ncotb/cad-scene';
 import { isRefused, Session, type Command, type Json, type SessionEvent, type WorkEvent, type WorkHost }
   from '@ncotb/kerne-session';
-import { createPipeline } from '../src/pipeline.ts';
+import { createPipeline, type PipelineOptions } from '../src/pipeline.ts';
 import type { TessellationSettings } from '../src/settings.ts';
 
 /**
@@ -54,17 +54,19 @@ export function memoryBlobs() {
 /**
  * A session and its pipeline, as a server joins them: each command's events kept, its work run to its end; `sources`,
  * the bytes its host's `source` finds by SHA-256 (each ask kept in `asked`), where given; its pool's jobs in `jobs`;
- * `version`, the stand-in tessellator's.
+ * `version`, the stand-in tessellator's; `more`, further pipeline options (a detail matcher).
  */
 export function server(settings: TessellationSettings, files: Record<string, Uint8Array>, delay = 0,
-  oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>, version = '1') {
+  oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>, version = '1',
+  more: Pick<PipelineOptions, 'matchDetails'> = {}) {
   const asked: Parameters<NonNullable<WorkHost['source']>>[0][] = [];
   const json = settings as unknown as Record<string, Json>;
   const session = new Session({ settings: json, digestEvery: 1 });
   session.join({ client: 'c', user: 'u' });
   const blobs = memoryBlobs();
   const { tessellation, disposed, jobs } = fake(delay, edges, version);
-  const pipeline = createPipeline({ tessellation, workers: 2, defaults: settings, ...(oracle ? { oracle } : {}) });
+  const pipeline = createPipeline({ tessellation, workers: 2, defaults: settings, ...(oracle ? { oracle } : {}),
+    ...more });
   const events: SessionEvent[] = [];
   const said = new Map<number, WorkEvent[]>();
   const host = (work: number): WorkHost => ({
@@ -87,7 +89,7 @@ export function server(settings: TessellationSettings, files: Record<string, Uin
   /** A command sent; its work's ends, in order: [work, outcome, detail]. */
   const send = async (cmd: Command) => {
     const r = session.command('c', cmd);
-    assert.ok(!isRefused(r), `${cmd.type} refused`);
+    assert.ok(!isRefused(r), `${cmd.type} refused: ${JSON.stringify(r)}`);
     const ends: { work: number; outcome: string; detail?: Json }[] = [];
     for (const e of r.events) events.push(e);
     for (const fx of r.effects) {

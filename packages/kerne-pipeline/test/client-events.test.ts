@@ -99,22 +99,36 @@ function untimed(v: unknown): unknown {
   return out;
 }
 
-const comparable = (evs: readonly (ModelEvent | ClientEvent)[]) => evs.filter((e) => e.type !== 'importing')
-  .map((e) => {
-    if (e.type !== 'mesh' && e.type !== 'held') return untimed(e);
-    const { modelBlob: _, ...rest } = e as ClientEvent & { modelBlob: string };
+/** A part's mesh or held event's part. */
+const partOf = (e: ModelEvent | ClientEvent): number => (e as { part: number }).part;
+const meshOrHeld = (e: ModelEvent | ClientEvent): boolean => e.type === 'mesh' || e.type === 'held';
+
+/**
+ * Events to compare: import progress left out, wall times dropped; the parts' mesh and held events in the order of
+ * their parts, each in the place the run gave that kind. (tessellateScene says each part's as it ends, several
+ * meshing at once: their order follows the host's speed, not the load's.)
+ */
+const comparable = (evs: readonly (ModelEvent | ClientEvent)[]) => {
+  const kept = evs.filter((e) => e.type !== 'importing');
+  const parts = kept.filter(meshOrHeld).sort((a, b) => partOf(a) - partOf(b));
+  let next = 0;
+  return kept.map((e) => {
+    if (!meshOrHeld(e)) return untimed(e);
+    const { modelBlob: _, ...rest } = parts[next++] as ClientEvent & { modelBlob: string };
     return untimed(rest);
   });
+};
 
 /** A decoded load against the direct one: every event but import progress equal, models as asked for equal. */
 async function sameLoad(decoded: ClientEvent[], said: ModelEvent[], fetch: FetchBlob): Promise<void> {
   assert.deepStrictEqual(comparable(decoded), comparable(said.map(asClient) as ModelEvent[]));
-  const models = decoded.filter((e) => e.type === 'mesh' || e.type === 'held');
-  const theirs = said.filter((e) => e.type === 'mesh' || e.type === 'held');
+  const models = decoded.filter(meshOrHeld).sort((a, b) => partOf(a) - partOf(b));
+  const theirs = said.filter(meshOrHeld).sort((a, b) => partOf(a) - partOf(b));
   assert.equal(models.length, theirs.length);
   for (let i = 0; i < models.length; i++) {
     const got = await fetchPartModel((models[i] as { modelBlob: string }).modelBlob, fetch);
-    assert.deepEqual(new Uint8Array(got.model), new Uint8Array(theirs[i]!.model), `part ${theirs[i]!.part}'s model`);
+    const their = theirs[i] as ModelEvent & { model: ArrayBuffer; part: number };
+    assert.deepEqual(new Uint8Array(got.model), new Uint8Array(their.model), `part ${their.part}'s model`);
     assert.equal(got.analysis, undefined);
   }
 }
@@ -203,8 +217,7 @@ test('client events: a client joining mid-load decodes the parts so far, then th
     // The scene and every part's mesh, each once, as the whole load said them.
     const theirs = await direct('as1.stp', bytes, settings);
     const byPart = (evs: readonly (ModelEvent | ClientEvent)[]) => comparable(evs.filter((e) => e.type === 'mesh')
-      .map((e) => asClient(e as ModelEvent) as ModelEvent)).sort((a, b) => (a as { part: number }).part
-      - (b as { part: number }).part);
+      .map((e) => asClient(e as ModelEvent) as ModelEvent));
     assert.deepStrictEqual(byPart(decoded), byPart(theirs));
     assert.deepStrictEqual(comparable(decoded.filter((e) => e.type === 'scene')),
       comparable(theirs.filter((e) => e.type === 'scene').map(asClient) as ModelEvent[]));

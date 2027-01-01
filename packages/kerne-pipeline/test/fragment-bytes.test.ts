@@ -123,7 +123,8 @@ test('problems: bytes not a fragment\'s or an entry\'s, a part not in the store,
     { version: 1, scene: {}, parts: [{ part: {}, key: fragment.partKeys[1], slots: { nowhere: 0 } }] },
     { version: 1, scene: {}, parts: [], unhealed: [0] },
     { version: 1, scene: {}, parts: [{ part: {}, key: fragment.partKeys[1] }, { part: {}, key: fragment.partKeys[1] }],
-      unhealed: [1, 0] }]) {
+      unhealed: [1, 0] },
+    ...ledgers().map((ledger) => ({ version: 1, scene: {}, parts: [], ledger }))]) {
     assert.deepEqual(data(fragmentFrom(encodeBlob(v), store)), ['fragment.badBytes',
       { what: 'fragment', fault: 'shape' }], JSON.stringify(v));
   }
@@ -167,4 +168,25 @@ test('fragment problems: the guard tests the code against the table; each messag
     'a part entry that can\'t be read: a B-rep model that doesn\'t open');
   assert.equal(fragmentProblem('fragment.keyMismatch', { key: 'a', actual: 'b' }).message,
     'a part entry given as a hashes to b');
+});
+
+/** A ledger report, and the ones fragmentFrom refuses: each a part of it not what it must be. */
+const LEDGER = { carried: [{ tier: 'path', numbers: Int32Array.of(2, 5) }], lost: Int32Array.of(3, 4),
+  candidateAt: Int32Array.of(0, 1, 1), candidates: Int32Array.of(7) };
+function ledgers(): unknown[] {
+  return [[], { ...LEDGER, carried: {} }, { ...LEDGER, carried: [{ tier: 1, numbers: Int32Array.of(2) }] },
+    { ...LEDGER, carried: [{ tier: 'path', numbers: [2] }] }, { ...LEDGER, lost: [3, 4] },
+    { ...LEDGER, candidateAt: Int32Array.of(0, 1) }, { ...LEDGER, candidateAt: Int32Array.of(0, 1, 2) },
+    { ...LEDGER, candidates: Float64Array.of(7) }];
+}
+
+test('a fragment\'s ledger report as bytes and back; none where it has none', async () => {
+  const store = new PartStore();
+  const { fragment } = await built(store);
+  assert.equal('ledger' in (fragmentFrom(fragmentBytes(fragment), store) as Fragment), false);
+  const back = fragmentFrom(fragmentBytes({ ...fragment, ledger: LEDGER }), store) as Fragment;
+  assert.deepEqual(back.ledger, LEDGER);
+  // With no candidates at all: offsets empty.
+  const bare = { ...LEDGER, candidateAt: new Int32Array(0), candidates: new Int32Array(0) };
+  assert.deepEqual((fragmentFrom(fragmentBytes({ ...fragment, ledger: bare }), store) as Fragment).ledger, bare);
 });
