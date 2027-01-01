@@ -1007,6 +1007,12 @@ export interface HealSceneOptions extends Omit<HealOptions, 'progress'> {
    */
   onReady?: (part: number) => void;
   /**
+   * Told each part's diagnostics as its healing ends (healed, or failed as its heal.failed says), before onReady:
+   * those healScene adds to scene.diagnostics for it, in their order, where two parts' sources can't tell them apart.
+   * Not told for parts it doesn't heal (healing off, or not sent out before a stop).
+   */
+  onDiagnostics?: (part: number, diagnostics: readonly Diagnostic[]) => void;
+  /**
    * Stops healing: no more parts go out, those healing finish (or end with the pool, which the caller disposes), the
    * diagnostics of the parts healed are added, and healScene throws the signal's reason.
    */
@@ -1042,7 +1048,8 @@ function dropFaceMaterials(scene: Scene, part: number, removed: readonly number[
  * here throws, as does a pool disposed (kerne-workers' PoolError 'disposed') unless the signal stopped healing.
  */
 export async function healScene(scene: Scene, opts: HealSceneOptions = {}, module?: GeomModule): Promise<void> {
-  const { progress, healer, concurrency, onPart, onReady, signal, order, parts: named, ...given } = opts;
+  const { progress, healer, concurrency, onPart, onReady, onDiagnostics, signal, order, parts: named,
+    ...given } = opts;
   const fresh = given.firstFreshId ?? scene.firstFreshId;
   const options = fresh !== undefined ? { ...given, firstFreshId: fresh } : given;
   const heal: PartHealer = healer
@@ -1088,6 +1095,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
             ...(e instanceof PoolError ? { pool: e.code, ...(e.job !== undefined ? { job: e.job } : {}),
               ...(e.thrownCode !== undefined ? { thrown: { code: e.thrownCode } } : {}) } : {}) };
         said[k] = [{ ...coded('warning', 'heal.failed', { ...why, part: i }), ...(source ? { source } : {}) }];
+        onDiagnostics?.(i, said[k]!);
         onPart?.(++done, parts.length);
         onReady?.(i);
         continue;
@@ -1100,6 +1108,7 @@ export async function healScene(scene: Scene, opts: HealSceneOptions = {}, modul
       else if (r.state === 'none') delete brep.healMs;
       said[k] = r.diagnostics;
       timed();
+      onDiagnostics?.(i, said[k]!);
       onPart?.(++done, parts.length);
       onReady?.(i);
     }

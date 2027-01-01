@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coded, PoolError, type Scene, type SourceId, workTimes } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, PoolError, type Scene, type SourceId, workTimes } from '@ncotb/cad-scene';
 import { HEAL_CPU_TIMEOUT_MS, HEAL_TIMEOUT_MS, type HealedPart, healScene, type PartHealer, poolHealer }
   from '../src/index.ts';
 import { healTestScene } from './scene.ts';
@@ -133,6 +133,47 @@ test('healScene: a pool disposed under healing (a PoolError \'disposed\') stops 
   assert.deepEqual(said(t), [100, ['heal.failed', { error: 'no module', pool: 'jobFailed', job: 'healJob',
     thrown: { code: 'ERR_MODULE_NOT_FOUND' }, part: 1 }, 101], ['heal.failed', { error: 'lost', pool: 'workerLost',
     job: 'healJob', part: 2 }, 102], 103]);
+});
+
+test('healScene: each part\'s diagnostics told as its healing ends, before it\'s ready: its share of the scene\'s, '
+  + 'the same ones in order, though two parts share a source and one has none', async () => {
+  const s = healTestScene(), events: string[] = [], told = new Map<number, readonly Diagnostic[]>();
+  s.parts[3]!.sources = s.parts[2]!.sources;
+  s.parts[0]!.sources = [];
+  const before = s.diagnostics.length;
+  // (Each part found by its model: its source can't say.)
+  const healer: PartHealer = async (req) => {
+    if (s.parts.findIndex((p) => p.brep?.model === req.model) === 1) {
+      throw new PoolError('lost', 'workerLost', { job: 'healJob' });
+    }
+    return { model: req.model, changed: false, state: 'healed', ms: 1,
+      diagnostics: [{ ...HEALED, ...(req.source ? { source: req.source } : {}) }, { ...HEALED }] };
+  };
+  await healScene(s, { healer, concurrency: 2, onReady: (i) => events.push(`ready ${i}`), onDiagnostics: (i, d) => {
+    assert.ok(!told.has(i), `${i}`);
+    told.set(i, d);
+    events.push(`said ${i}`);
+  } });
+  assert.deepEqual([...told.keys()].sort(), [0, 1, 2, 3]);
+  for (const i of [0, 1, 2, 3]) {
+    const at = events.indexOf(`said ${i}`);
+    assert.ok(at >= 0 && at < events.indexOf(`ready ${i}`), `${i}`);
+  }
+  assert.deepEqual(told.get(1)!.map((d) => [d.code, d.data]), [['heal.failed', { error: 'lost', pool: 'workerLost',
+    job: 'healJob', part: 1 }]]);
+  assert.deepEqual([0, 2, 3].map((i) => told.get(i)!.length), [2, 2, 2]);
+  // Every diagnostic added told for one part; each part's share of them, in the scene's order, what was told for it.
+  const added = s.diagnostics.slice(before);
+  const owners = added.map((d) => [...told].flatMap(([i, ds]) => (ds.includes(d) ? [i] : [])));
+  assert.ok(owners.every((o) => o.length === 1));
+  assert.equal(added.length, 7);
+  for (const [i, ds] of told) {
+    const share = added.filter((_, j) => owners[j]![0] === i);
+    assert.equal(share.length, ds.length, `${i}`);
+    share.forEach((d, j) => assert.equal(d, ds[j], `${i}`));
+  }
+  // Healing off: none told.
+  await healScene(healTestScene(), { heal: false, onDiagnostics: () => assert.fail('told') });
 });
 
 test('poolHealer: each part\'s job run with its meter, limits and progress', async () => {

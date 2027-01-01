@@ -21,7 +21,7 @@ import { CHECK, exportView, type FaceRecords, healFix, leafParts, NO_MESH_JUDGE,
 import { threemf } from '@ncotb/3mf-export';
 import { glb, gltfJson } from '@ncotb/gltf-export';
 import { scene as fixture, plate, wire } from './fixtures.ts';
-import { MESH_PROFILES } from '@ncotb/cad-scene';
+import { hasCode, MESH_PROFILES, PoolError } from '@ncotb/cad-scene';
 import { defaultSettings, healingOf } from '../src/settings.ts';
 import { analysisFor, BrepBuilder, openBrep, rowCount } from '@ncotb/cad-brep';
 import { faceOutlines } from '@ncotb/cad-scene';
@@ -970,6 +970,31 @@ test('healIn: each part\'s healing recorded (healingOfPart) by the time it\'s to
   await healIn(scene, settings, pool, 1, () => {}, () => false, (i) => seen.push([i, healingOfPart(scene, i)]));
   assert.equal(seen.length, scene.parts.length);
   assert.ok(seen.every(([, k]) => k === healingOf(settings)), JSON.stringify(seen));
+});
+
+test('healIn: each part\'s healing diagnostics filed as its own, though two parts share a source and one has none',
+  async () => {
+  const scene = await importModel(await healInput(), { step: { heal: { heal: false } } });
+  scene.parts[1]!.sources = scene.parts[0]!.sources;
+  scene.parts[2]!.sources = [];
+  const settings = { ...DEFAULT_SETTINGS, heal: true };
+  const { pool } = await fake().tessellation.get();
+  // (Parts 0 and 2 time out, found by their models; the others heal in the pool.)
+  const stuck = [scene.parts[0]!.brep!.model, scene.parts[2]!.brep!.model];
+  const timing = { run: <T>(job: { export: string }, req: unknown, o?: object): Promise<T> =>
+    stuck.includes((req as { model: (typeof stuck)[number] }).model)
+      ? Promise.reject(new PoolError('timed out', 'timeout', { job: job.export, timeoutMs: 9 }))
+      : pool.run<T>(job as never, req, o as never) };
+  const heal = (parts?: number[]) => healIn(scene, settings, timing, 1, () => {}, () => false, undefined, parts);
+  const { diagnostics } = await heal();
+  // Each part's own, read back part by part (healed already: as filed), in the parts' order, are all of them.
+  const own: (typeof diagnostics)[] = [];
+  for (let i = 0; i < scene.parts.length; i++) own.push((await heal([i])).diagnostics);
+  assert.deepEqual(own.map((ds) => ds.flatMap((d) => (hasCode(d, 'heal.failed') ? [d.data.part] : []))),
+    [[0], [], [2], []]);
+  const all = own.flat();
+  assert.equal(all.length, diagnostics.length);
+  all.forEach((d, j) => assert.equal(d, diagnostics[j]));
 });
 
 test('healing keeps no models as imported: once healed, the imported ones are free to be collected', async () => {

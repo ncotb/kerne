@@ -887,9 +887,6 @@ const PART_HEALED = '\0part healed';
 /** The healing a part's model has (healingOf's key), '' as imported; PART_HEALED where a healing was cut short. */
 export const healingOfPart = (scene: Scene, part: number): string => healings.get(scene)?.get(part)?.key ?? '';
 
-/** A source's key, to find the part a diagnostic names. */
-const sourceKey = (s: { format: string; id: number }) => `${s.format}#${s.id}`;
-
 /**
  * The scene's models healed as the settings ask (`parts` only, where given), in `pool`'s workers, `workers` at once
  * (none asked: as imported), with the diagnostics of those parts' healing (and whether it healed now); its parts'
@@ -909,13 +906,15 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
     const by = healings.get(scene) ?? new Map<number, Healing>();
     healings.set(scene, by);
     const named = (parts ?? scene.parts.map((_, i) => i)).filter((i) => !!scene.parts[i]?.brep);
-    // (The parts' healing's diagnostics in the parts' order, then those naming none.)
-    const said = () => [...named, -1].flatMap((i) => by.get(i)?.diagnostics ?? []);
+    // (The parts' healing's diagnostics in the parts' order.)
+    const said = () => named.flatMap((i) => by.get(i)?.diagnostics ?? []);
     const todo = key ? named.filter((i) => by.get(i)?.key !== key) : [];
     // (None healed now: none told, the caller's feed giving them all as healing ends, so it can order them all.)
     if (!todo.length) return { diagnostics: said(), healed: false };
     // (Those not healed now ready at once, together: the others' healing doesn't hold them up.)
-    if (onReady) for (const i of named) if (!todo.includes(i)) onReady(i);
+    const healing = new Uint8Array(scene.parts.length);
+    for (const i of todo) healing[i] = 1;
+    if (onReady) for (const i of named) if (!healing[i]) onReady(i);
     const before = scene.diagnostics.length;
     // (Marked before the first part changes: a cancel or a throw leaves them part healed.)
     for (const i of todo) by.set(i, { key: PART_HEALED, diagnostics: [] });
@@ -930,28 +929,19 @@ export async function healIn(scene: Scene, settings: Partial<TessellationSetting
       by.set(part, { key, diagnostics: [] });
       emit({ type: 'healed', part });
     });
+    // (Each part's diagnostics as healScene tells them: two parts may share a source, or have none.)
+    const own: (readonly Diagnostic[])[] = [];
     try {
       await healScene(scene, { heal: true, fixes: settings.healFixes, ...(settings.healFit === undefined ? {}
         : { pcurveFitTolerance: settings.healFit }), concurrency: workers, healer: tellHealed, order: 'largest',
-        parts: todo, ...(onReady ? { onReady } : {}) });
+        parts: todo, onDiagnostics: (i, d) => { own[i] = d; }, ...(onReady ? { onReady } : {}) });
     } finally {
       if (!cancelled()) emit({ type: 'healing', parts: [] });
     }
-    // (Kept apart from the scene's own, as healing's: each part's by its source, healScene's first.)
-    const out = scene.diagnostics.splice(before);
+    // (Kept apart from the scene's own, as healing's: each part's as healScene told them.)
+    scene.diagnostics.splice(before);
     if (cancelled()) return { diagnostics: [], healed: true };
-    const partOf = new Map(todo.flatMap((i) => {
-      const s = scene.parts[i]!.sources[0];
-      return s ? [[sourceKey(s), i] as const] : [];
-    }));
-    const own = new Map<number, Diagnostic[]>(todo.map((i) => [i, []]));
-    const loose: Diagnostic[] = [];
-    for (const d of out) {
-      const i = d.source ? partOf.get(sourceKey(d.source)) : undefined;
-      (i === undefined ? loose : own.get(i)!).push(d);
-    }
-    for (const i of todo) by.set(i, { key, diagnostics: own.get(i)! });
-    by.set(-1, { key, diagnostics: loose });
+    for (const i of todo) by.set(i, { key, diagnostics: [...(own[i] ?? [])] });
     return { diagnostics: said(), healed: true };
   })();
   healingNow.set(scene, now);
