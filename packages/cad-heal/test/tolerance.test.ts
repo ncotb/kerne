@@ -226,3 +226,37 @@ test('curveOffSurface: a surface\'s grid kept across calls, the cells of the sur
     assert.equal([...grids.values()].filter((x) => x?.cells).length, 1, 'one surface\'s cells at most, ever');
   }
 });
+
+/** A sphere of radius 10 about the origin (row 0; bounded, so curveOffSurface builds it a grid) and circles about z at
+ * z = 0 of radius 10 (on it, curve row 0) and 10.5 (0.5 off it, row 1). */
+function sphereAndCircles() {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const at = { origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number],
+    xDir: [1, 0, 0] as [number, number, number] };
+  b.addSurface({ kind: 'sphere', position: at, radius: 10 });
+  for (const radius of [10, 10.5]) {
+    b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'circle', position: at, radius }) });
+  }
+  return b.finish();
+}
+
+test('curveOffSurface, invertFirst: a curve on a closed-form surface measured by inversion alone, no grid built; '
+  + 'one past tol the grid still asked, the value as without invertFirst', () => {
+  const d = sphereAndCircles();
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  let calls = 0;
+  const invert = g.invertSurface.bind(g);
+  g.invertSurface = (...a: Parameters<typeof g.invertSurface>) => (calls++, invert(...a));
+  const on: Grids = new Map(), x = curveOffSurface(g, 0, [0, 2 * Math.PI], 0, 0.1, on, undefined, true);
+  assert.ok(x < 1e-9, `on the sphere: ${x}`);
+  assert.equal(calls, 1);
+  assert.equal(on.size, 0, 'no grid');
+  const off: Grids = new Map(), y = curveOffSurface(g, 1, [0, 2 * Math.PI], 0, 0.1, off, undefined, true);
+  assert.ok(Math.abs(y - 0.5) < 1e-9, `0.5 off: ${y}`);
+  assert.ok(off.has(0), 'the grid asked past tol');
+  assert.equal(y, curveOffSurface(g, 1, [0, 2 * Math.PI], 0, 0.1, new Map()));
+  // (Without invertFirst the grid comes first: on the sphere it's built, and its bound within tol returned.)
+  const grid: Grids = new Map();
+  assert.ok(curveOffSurface(g, 0, [0, 2 * Math.PI], 0, 0.1, grid) <= 0.1);
+  assert.ok(grid.has(0));
+});

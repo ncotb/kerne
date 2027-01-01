@@ -8,6 +8,10 @@
 
 - **cad-geom keeps a face's loops** for the face API's questions that follow (the last 32 by face and tolerance, per model; `faceLoopsMade` counts those made; API version 8): healing's passes ask several questions of one face in turn, and each made them afresh. Healing's `loopSense` asks a face's placed error only where a use is past the part's and its edge's tolerance. Healed models are unchanged.
 
+- **cad-geom's `faceClosure`**: a face's periods and pole lines from its surface alone, as `faceInfo` gives them but without making the face's loops, and there where the loops can't be made. coincidentEdges reads a face's periods by it (a face whose loops fail no longer unwraps its uses without periods).
+
+- **Healing's curves step faster on spheres and tori**: a bare use on a closed-form surface is measured by inverting its samples first, the grid bound asked only where they're past the edge's tolerance (the same results; the grid was most of the step's time on parts with many such faces).
+
 ## 0.6.0 (2026-12-31)
 
 Tagged `V0.6.0` and published to npm (`@ncotb`, 0.6.0). Breaking changes for a caller written against 0.5.0 are marked **B**.

@@ -820,7 +820,9 @@ function useUv(g: Geometry, params: Params, d: BrepData, c: number, t: number[])
  */
 export function lastCrossing(g: Geometry, params: Params, d: BrepData, p: Pair, A: [number, number],
   B: [number, number], tA: number, tB: number): number | undefined {
-  const info = g.faceInfo(p.f), pu = info.uPeriod, pv = info.vPeriod;
+  // (The face's periods from its surface alone: faceInfo's are the same but made with the face's loops, a new
+  // Geometry's each round, and 0 where the loops fail.)
+  const info = g.faceClosure(p.f), pu = info.uPeriod, pv = info.vPeriod;
   const uv = (c: number, t: number[]) => {
     const raw = useUv(g, params, d, c, t);
     if (!raw) return undefined;

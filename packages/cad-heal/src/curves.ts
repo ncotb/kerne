@@ -399,7 +399,7 @@ export function healCurves(g: Geometry, d: BrepData, fixes: ReadonlySet<HealFix>
             if ('offSurface' in p && p.offSurface > tolE) return needs(e, traced(tolE));
           }
           needs(e, curveOffSurface(g, curve, range, surface, tolE, grids,
-            closedForm || !traceable ? undefined : () => traced(tolE)));
+            closedForm || !traceable ? undefined : () => traced(tolE), closedForm));
         };
         /** The curve's distance from the surface by the face API's projection, where that's within tolE; else none. */
         const withinAsProjected = (p: ReturnType<Geometry['projectCoedge']>, tolE: number): number | undefined => {

@@ -406,6 +406,8 @@ test('faces: p-curves periods from the surface\'s domain (u from -pi/4 - 4 pi to
   assert.equal(info.status, 'ok');
   assert.equal(info.ownRanges, 2);
   const tau = 2 * Math.PI;
+  assert.deepEqual([info.uPeriod, info.vPeriod], [tau, 0]);
+  assert.deepEqual(g.faceClosure(0), { status: 'ok', uPeriod: tau, vPeriod: 0, poles: [] });
   const r0 = g.classifyOnFace(0, [-0.4, 0.5, -0.4 + tau, 0.5, 0.4, 0.5, -1, 0.5, -0.4, 1.5, -0.4, -0.5, 0, 0.5]);
   assert.equal(r0.status, 'ok');
   assert.deepEqual([...r0.sides].map((x) => ['in', 'out', 'on'][x]), ['in', 'in', 'out', 'out', 'out', 'out', 'on']);
@@ -447,6 +449,13 @@ test('faces: a degenerate edge at a pole, projected singular, left out and bridg
   assert.equal(g.faceInfo(1).status, 'pcurveProjectionFailed');
   const info = g.faceInfo(0);
   assert.deepEqual([info.status, info.projected], ['ok', 4]);
+  // (faceClosure: the surface's pole line and no periods, as faceInfo gives them, for the failed face too; none for a
+  // face out of range.)
+  const closure = { status: 'ok', uPeriod: 0, vPeriod: 0, poles: [{ isoU: true, at: 1 }] };
+  assert.deepEqual([info.uPeriod, info.vPeriod, info.poles], [0, 0, closure.poles]);
+  assert.deepEqual(g.faceClosure(0), closure);
+  assert.deepEqual(g.faceClosure(1), closure);
+  assert.equal(g.faceClosure(2).status, 'invalidModel');
   const r = g.classifyOnFace(0, [0.5, 0.5, 0.9, 0.5, 1.5, 0.5, 0.5, -0.5]);
   assert.deepEqual([...r.sides].map((x) => ['in', 'out', 'on'][x]), ['in', 'in', 'out', 'out']);
 });
