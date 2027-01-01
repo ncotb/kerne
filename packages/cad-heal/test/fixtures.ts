@@ -1244,3 +1244,23 @@ export function planted(n = 1, bottom = false): BrepData {
   for (let s = 0; s < d.shell.kind.length; s++) d.shell.kind[s] = 2;
   return d;
 }
+
+/**
+ * The plate (plate()'s `more`) with its hole's four walls turned whole, sense and loops, as a rim sewn the other way
+ * (wgehaeuse_surface's and the k1 model's planes); with `topSense` the top's sense flipped too, its loops then
+ * against it. The top's and the bottom's holes then use every edge the same way as a wall, their outlines clean, and
+ * each still winds opposite its outline. Its shells open as imported.
+ */
+export function rimTurned(topSense = false, more: Parameters<typeof plate>[3] = {}): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  plate(b, 0, 0, more);
+  const d = openBrep(new Uint8Array(b.finish().buffer.slice(0)));
+  const row = (id: number) => Array.from(d.face.id).indexOf(id);
+  for (let id = 206; id <= 209; id++) {
+    reverseLoop(d, d.face.firstLoop[row(id)]!);
+    d.face.sameSense[row(id)] = d.face.sameSense[row(id)] ? 0 : 1;
+  }
+  if (topSense) d.face.sameSense[row(200)] = d.face.sameSense[row(200)] ? 0 : 1;
+  for (let s = 0; s < d.shell.kind.length; s++) d.shell.kind[s] = 2;
+  return d;
+}

@@ -156,6 +156,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'kerne.segmentCut': (x) => many('face', x.faces),
   'kerne.againstSense': (x) => many('face', x.faces),
   'heal.loopsReversed': (x) => rows('face', x.faces),
+  'heal.loopsHeld': (x) => x.loops.flatMap((l) => [...rows('face', [l.face]), ...rows('loop', [l.loop, l.partner])]),
   'heal.facesTurned': (x) => rows('shell', x.shells),
   'heal.edgeTwiceLeft': (x) => rows('shell', [x.shell]),
   'heal.sensesFlipped': (x) => rows('face', x.faces),

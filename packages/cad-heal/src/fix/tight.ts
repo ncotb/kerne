@@ -56,6 +56,15 @@ export function uvArea(uv: Float64Array | number[], pu: number, pv: number): { a
 }
 
 /**
+ * One loop's signed (u, v) area (uvArea's: NaN where it winds a period) and its rounding's bound, as loopsArea's: its
+ * points times the unit roundoff, a margin of 4 on that, times its terms' magnitudes.
+ */
+export function loopArea(uv: Float64Array | number[], pu: number, pv: number): { area: number; noise: number } {
+  const r = uvArea(uv, pu, pv);
+  return { area: r.area, noise: 4 * (uv.length / 2) * Number.EPSILON * r.magnitude };
+}
+
+/**
  * Loops' (u, v) area (each a closed sequence of (u, v), unwrapped across the periods (0: none); NaN where one winds a
  * period) and its rounding's bound: the shoelace sum's, its points times the unit roundoff, a margin of 4 on that,
  * times its terms' magnitudes.

@@ -21,11 +21,12 @@
 
 import { BODY_KIND, type BrepData, LOOP_KIND, ORIENTATION, rowCount, SHELL_KIND, writeBrep } from '@ncotb/cad-brep';
 import type { Geometry } from '@ncotb/cad-geom';
-import { coded, type Diagnostic, type EdgeTwiceWhy, type Row } from '@ncotb/cad-scene';
+import { coded, type Diagnostic, type EdgeTwiceWhy, type LoopHeldWhy, type Row } from '@ncotb/cad-scene';
 import { type Estimate, type FaceMeasure, Oracle, type OracleModule, shellVolumes, type ShellVolume }
   from '@ncotb/cad-oracle';
 import type { ShellSide } from '@ncotb/cad-oracle/shell-side';
 import { spaced } from '../measure.ts';
+import { chained, loopArea } from './tight.ts';
 
 /** One solid shell's verdict: turned or not, by what. */
 export interface ShellVerdict {
@@ -346,6 +347,9 @@ export interface LoopReversals {
   loops: number[];
   /** Their faces' rows, ascending, each once. */
   faces: number[];
+  /** Per face, in `faces`' order: its full loops picked (in `loops`) and its clean ones, whose winding loopSigns
+   * compares them with. */
+  picks: { face: number; full: number[]; clean: number[] }[];
   /** Coedges visited, for a test of its growth. */
   visited: number;
 }
@@ -358,7 +362,8 @@ export interface LoopReversals {
  * hole, which agrees with the bore) and no conflicting edge's other use is in a loop that's full too (then which of
  * the two is wrong isn't told: the k1 model's hole beside its single-loop face). Faces of one loop, loose faces and a
  * face two shells use are never touched: whole faces are loopTurns'. One pass over the shell's coedges, each edge's
- * uses counted by its row.
+ * uses counted by its row. Topology can't tell such a loop from one whose neighbours are what's turned (a hole's rim
+ * faces sewn the other way): loopSigns judges the picks by winding.
  */
 export function loopReversals(model: BrepData): LoopReversals {
   const nc = rowCount(model, 'coedge'), ne = rowCount(model, 'edge');
@@ -370,7 +375,7 @@ export function loopReversals(model: BrepData): LoopReversals {
   const fullAt = new Int32Array(rowCount(model, 'loop')).fill(-1), fullIs = new Uint8Array(rowCount(model, 'loop'));
   const users = new Int32Array(rowCount(model, 'face'));
   for (let s = 0; s < rowCount(model, 'shell'); s++) for (const f of new Set(facesOf(model, s))) users[f]!++;
-  const loops: number[] = [], faces = new Set<number>();
+  const loops: number[] = [], faces = new Set<number>(), picks: LoopReversals['picks'] = [];
   let visited = 0;
   for (let s = 0; s < rowCount(model, 'shell'); s++) {
     const fs = [...new Set(facesOf(model, s))];
@@ -431,9 +436,103 @@ export function loopReversals(model: BrepData): LoopReversals {
       if (!told) continue;
       for (const l of fulls) loops.push(l);
       faces.add(f);
+      const cleans = own.filter((l) => {
+        for (let c = model.loop.first[l]!; c < model.loop.first[l]! + model.loop.count[l]!; c++) {
+          if (other(c) >= 0) return false;
+        }
+        return true;
+      });
+      picks.push({ face: f, full: fulls, clean: cleans });
     }
   }
-  return { loops: loops.sort((a, b) => a - b), faces: [...faces].sort((a, b) => a - b), visited };
+  picks.sort((a, b) => a.face - b.face);
+  return { loops: loops.sort((a, b) => a - b), faces: [...faces].sort((a, b) => a - b), picks, visited };
+}
+
+/** Samples a use for its loop's (u, v) area. */
+const AREA_SAMPLES = 17;
+
+/** A loop loopReversals picked that loopSigns left as it is: its clean partner and both signed (u, v) areas. */
+export interface HeldLoop {
+  /** The face's row. */
+  face: number;
+  /** The loop's row. */
+  loop: number;
+  /** The clean loop of its face it was compared with (the first that held it). */
+  partner: number;
+  /** The loop's signed (u, v) area (NaN where not read, or where it winds a period). */
+  area: number;
+  /** Its partner's. */
+  partnerArea: number;
+  /** The larger of the two areas' rounding bounds (NaN where either wasn't read). */
+  bound: number;
+  /** Why it's held. */
+  why: LoopHeldWhy;
+}
+
+/**
+ * Loop l's signed (u, v) area on face surface's periods (tight.ts' loopArea: NaN where it winds one), from its uses
+ * sampled along the way each runs; undefined where its uses don't chain or one can't be evaluated.
+ */
+function loopUvArea(g: Geometry, model: BrepData, l: number, pu: number, pv: number):
+  { area: number; noise: number } | undefined {
+  const cs = chained(model, l);
+  if (!cs) return undefined;
+  const uv: number[] = [];
+  for (const c of cs) {
+    const r = g.edgeParams(model.coedge.edge[c]!);
+    if (r.status !== 'ok' || !Number.isFinite(r.t0) || !Number.isFinite(r.t1)) return undefined;
+    const fwd = model.coedge.orientation[c] === ORIENTATION.forward;
+    const t = fwd ? spaced(r.t0, r.t1, AREA_SAMPLES) : spaced(r.t1, r.t0, AREA_SAMPLES);
+    const ev = g.evalCoedge(c, t, 0);
+    if (ev.status !== 'ok' || ev.statuses.some((x) => x)) return undefined;
+    const st = ev.values.length / t.length;
+    for (let i = 0; i < t.length; i++) uv.push(ev.values[st * i]!, ev.values[st * i + 1]!);
+  }
+  return loopArea(uv, pu, pv);
+}
+
+/**
+ * loopReversals' picks (the loops step's first part, topology's) judged by winding: a full loop is reversed only
+ * where, as it stands, it winds in (u, v) the same way as each clean loop of its face (their signed areas, each past
+ * its rounding bound, of one sign: a hole running as its outline does, or an outline as its hole, ec_exhaust-A's
+ * flanges). Where they already wind opposite ways the loops agree with each other and the neighbours using the full
+ * loop's edges the same way are what's turned (a hole's rim sewn the other way, wgehaeuse_surface's and the k1
+ * model's): held, the loops step and the faces step left to them. Also held where a loop's area is within its bound,
+ * winds a period, or can't be read.
+ */
+export function loopSigns(g: Geometry, model: BrepData, picked: LoopReversals):
+  { loops: number[]; faces: number[]; held: HeldLoop[] } {
+  const loops: number[] = [], faces: number[] = [], held: HeldLoop[] = [];
+  for (const p of picked.picks) {
+    const si = g.surfaceInfo(model.face.surface[p.face]!);
+    const pu = si.status === 'ok' ? si.uPeriod : 0, pv = si.status === 'ok' ? si.vPeriod : 0;
+    const areas = new Map<number, ReturnType<typeof loopUvArea>>();
+    const area = (l: number) => {
+      if (!areas.has(l)) areas.set(l, si.status === 'ok' ? loopUvArea(g, model, l, pu, pv) : undefined);
+      return areas.get(l);
+    };
+    let reversed = false;
+    for (const l of p.full) {
+      let hold: HeldLoop | undefined;
+      for (const k of p.clean) {
+        const a = area(l), b = area(k);
+        const why: LoopHeldWhy | undefined = !a || !b ? 'unread'
+          : Number.isNaN(a.area) || Number.isNaN(b.area) ? 'winds'
+          : !(Math.abs(a.area) > a.noise) || !(Math.abs(b.area) > b.noise) ? 'withinBound'
+          : (a.area > 0) !== (b.area > 0) ? 'opposite' : undefined;
+        if (why) {
+          hold = { face: p.face, loop: l, partner: k, area: a?.area ?? NaN, partnerArea: b?.area ?? NaN,
+            bound: a && b ? Math.max(a.noise, b.noise) : NaN, why };
+          break;
+        }
+      }
+      if (hold) held.push(hold);
+      else loops.push(l), reversed = true;
+    }
+    if (reversed) faces.push(p.face);
+  }
+  return { loops: loops.sort((a, b) => a - b), faces, held };
 }
 
 /** The model with the faces' senses flipped (loops as they are). */

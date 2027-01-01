@@ -113,6 +113,31 @@ export type FinLeftWhy =
 /** Why orientShells left a shell using an edge twice the same way. */
 export type EdgeTwiceWhy = 'noTurning' | 'sharedFace';
 
+/**
+ * Why loopsReversed held a loop its topology picked: it and its face's clean loop already wind opposite ways in (u, v)
+ * (`opposite`), one's area is within its rounding bound (`withinBound`), one winds a period (`winds`), or one couldn't
+ * be read (`unread`: its uses don't chain or don't evaluate).
+ */
+export type LoopHeldWhy = 'opposite' | 'withinBound' | 'winds' | 'unread';
+
+/** A loop loopsReversed held: its face, its clean partner, both signed (u, v) areas and the larger rounding bound. */
+export interface LoopHeld {
+  /** The loop's face. */
+  face: Row;
+  /** The loop held. */
+  loop: Row;
+  /** The clean loop of its face it was compared with. */
+  partner: Row;
+  /** The loop's signed (u, v) area (NaN where not read or winding a period). */
+  area: number;
+  /** Its partner's. */
+  partnerArea: number;
+  /** The larger of the two areas' rounding bounds (NaN where either wasn't read). */
+  bound: number;
+  /** Why it's held. */
+  why: LoopHeldWhy;
+}
+
 /** Each healing code's data. */
 export interface HealDiagnosticData {
   /**
@@ -120,6 +145,11 @@ export interface HealDiagnosticData {
    * faces' senses kept.
    */
   'heal.loopsReversed': { faces: Row[]; loops: Row[] };
+  /**
+   * loopsReversed: loops its topology picked (every edge used the same way as a neighbour uses it, another loop of
+   * the face agreeing with its neighbours) left as they are, by their winding against that loop's.
+   */
+  'heal.loopsHeld': { loops: LoopHeld[] };
   /** orientShells: `faces` faces of `shells` turned to agree with their shells' other faces. */
   'heal.facesTurned': { faces: number; shells: Row[] };
   /** orientShells: a shell using an edge twice the same way, left as built. */
@@ -308,6 +338,10 @@ const PCURVE_WHY: Record<PcurveWhy | 'stopped' | 'fitShort', string> = { notMade
   noPointImage: 'a kind with no point-by-point image (trimmed, composite, offset)', stopped: 'stopped',
   fitShort: 'its fit short of the tolerance' };
 const traceWhy = (w: TraceWhy) => typeof w === 'string' ? PCURVE_WHY[w] : `projection ${w.projection}`;
+const LOOP_HELD: Record<LoopHeldWhy, string> = { opposite: 'the two wind opposite ways already',
+  withinBound: 'an area within its rounding', winds: 'a loop winding a period', unread: 'a loop not read' };
+const heldOne = (x: LoopHeld) => `${ref(x.face)} (loop ${ref(x.loop)} ${p3(x.area)} against ${ref(x.partner)} `
+  + `${p3(x.partnerArea)}, within ${x.bound.toExponential(1)}: ${LOOP_HELD[x.why]})`;
 const EDGE_TWICE: Record<EdgeTwiceWhy, string> = { noTurning: 'no turning of its faces uses every edge once each way',
   sharedFace: 'a face to turn is another shell\'s too' };
 /** A face left's reason in words. */
@@ -370,7 +404,11 @@ const SHELL_BY = { both: 'its exact volume and point classification', volume: 'i
 export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => string } = {
   'heal.loopsReversed': ({ faces, loops }) => `loopsReversed: ${counted(loops.length, 'loop', 'loops')} of `
     + `${counted(faces.length, 'face', 'faces')} reversed (every edge of it used the same way as a neighbour uses it, `
-    + `another loop of its face agreeing with its neighbours; the senses kept): ${tenOf(faces)}`,
+    + `another loop of its face agreeing with its neighbours and winding the same way in (u, v); the senses kept): `
+    + `${tenOf(faces)}`,
+  'heal.loopsHeld': ({ loops }) => `loopsReversed: ${counted(loops.length, 'loop', 'loops')} used the same way as `
+    + `a neighbour uses it held (another loop of its face agreeing with its neighbours, but not winding the same way): `
+    + `${loops.slice(0, 10).map(heldOne).join(', ')}${loops.length > 10 ? ', ...' : ''}`,
   'heal.facesTurned': ({ faces, shells }) => `orientShells: ${counted(faces, 'face', 'faces')} of `
     + `${counted(shells.length, 'shell', 'shells')} turned to agree with their shells' other faces (an edge used twice `
     + `the same way): ${tenOf(shells)}`,
@@ -625,7 +663,7 @@ export const HEAL_MESSAGES: { [C in HealCode]: (data: HealDiagnosticData[C]) => 
 
 /** The fix each healing code is said by, where it's always the same one. */
 const HEAL_FIX: Partial<Record<HealCode, string>> = {
-  'heal.loopsReversed': 'loopsReversed',
+  'heal.loopsReversed': 'loopsReversed', 'heal.loopsHeld': 'loopsReversed',
   'heal.facesTurned': 'orientShells', 'heal.edgeTwiceLeft': 'orientShells', 'heal.sensesFlipped': 'orientShells',
   'heal.sensesLeft': 'orientShells', 'heal.shellsTurned': 'orientShells', 'heal.shellDisagrees': 'orientShells',
   'heal.shellOrientedBy': 'orientShells', 'heal.shellShares': 'orientShells', 'heal.tightCaught': 'pcurveTight',

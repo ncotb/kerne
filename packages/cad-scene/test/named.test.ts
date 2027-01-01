@@ -113,6 +113,8 @@ const CASES: { [C in DiagnosticCode]: [DiagnosticData[C], Named[]][] } = {
   'pool.judgeFailed': [[{ error: 'x' }, []]],
   'pool.measureFailed': [[{ error: 'x', code: 'timeout' }, []]],
   'heal.loopsReversed': [[{ faces: [row(6), row(7)], loops: [row(9), row(10)] }, face(6, 7)]],
+  'heal.loopsHeld': [[{ loops: [{ face: row(6), loop: row(9), partner: row(10), area: 1, partnerArea: -1, bound: 1e-12,
+    why: 'opposite' }] }, [...face(6), ...loop(9, 10)]]],
   'heal.facesTurned': [[{ faces: 3, shells: [row(4), row(0, 2)] }, shell(4)]],
   'heal.edgeTwiceLeft': [[{ shell: row(5), why: 'noTurning' }, shell(5)]],
   'heal.sensesFlipped': [[{ faces: [row(6), row(7)], inClosed: 1, inSheets: 1 }, face(6, 7)]],
