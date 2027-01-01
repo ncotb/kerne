@@ -6,7 +6,7 @@ import { isRefusal, refusal, type HostRefusal, type Refusal } from './codes.ts';
 import { parseCommand } from './parse.ts';
 import { emptyOptree, type Optree, printOptree } from '@ncotb/kerne-optree/text';
 import { applyEvent, digest, emptyShared, joinEvents, sameJson, type Shared } from './shared.ts';
-import { applyEdits, goneKeys, isEditFault, sameRun } from './tree-edit.ts';
+import { applyEdits, goneKeys, isEditFault, rekey, rekeyOverrides, sameRun } from './tree-edit.ts';
 import type { Command, Effect, EventBody, Json, Outcome, Override, OverrideChange, SessionEvent, Stacks, UndoKind,
   Who, WorkEvent, WorkKind } from './types.ts';
 
@@ -52,8 +52,12 @@ interface RestorePoint { source: Json; overrides: OverrideChange[]; selection: s
 
 /** An undoable change: what it replaced and what it set. */
 type Change =
-  /** `dropped`: the overrides that went with operations the edit deleted. `runs`: the scene differs. */
-  | { kind: 'tree'; before: Optree; after: Optree; dropped: OverrideChange[]; runs: boolean }
+  /**
+   * `dropped`: the overrides that went with operations the edit deleted. `rekeyed`: the overrides whose keys the
+   * edit rewrote, as they were (`back`) and as it left them (`forward`). `runs`: the scene differs.
+   */
+  | { kind: 'tree'; before: Optree; after: Optree; dropped: OverrideChange[];
+    rekeyed?: { back: OverrideChange[]; forward: OverrideChange[] }; runs: boolean }
   | { kind: 'settings'; before: Record<string, Json>; after: Record<string, Json>; mesh: boolean }
   | { kind: 'appearance'; before: OverrideChange[]; after: OverrideChange[]; selection?: [string[], string[]] }
   | { kind: 'detection'; before: Json; after: Json }
@@ -255,12 +259,24 @@ export class Session {
         if (bad) return bad;
         const after = applyEdits(s.optree, cmd.edits);
         if (isEditFault(after)) return refusal('session.edit', after);
-        if (printOptree(after) === printOptree(s.optree)) return undefined;
+        const moved = rekeyOverrides(s.overrides, cmd.edits);
+        let selected = false;
+        for (const key of s.selection) if (rekey(key, cmd.edits) !== key) selected = true;
+        if (printOptree(after) === printOptree(s.optree) && !moved.length && !selected) return undefined;
         const runs = !sameRun(s.optree, after);
         if (runs) this.preempt(cmd.type, by, out);
-        const dropped = goneKeys(s.overrides.keys(), s.optree, after)
-          .map((key): OverrideChange => [key, s.overrides.get(key)!]);
-        this.push({ kind: 'tree', before: s.optree, after, dropped, runs });
+        // (The overrides as the keys' rewriting leaves them: what goes with operations deleted is of those.)
+        const keyed = new Map(s.overrides);
+        for (const [key, o] of moved) {
+          if (o === null) keyed.delete(key);
+          else keyed.set(key, o);
+        }
+        const dropped = goneKeys(keyed.keys(), s.optree, after).map((key): OverrideChange => [key, keyed.get(key)!]);
+        const gone = new Set(dropped.map((d) => d[0]));
+        const rekeyed = moved.length ? {
+          back: moved.map(([key]): OverrideChange => [key, s.overrides.get(key) ?? null]),
+          forward: moved.map(([key, o]): OverrideChange => [key, gone.has(key) ? null : o]) } : undefined;
+        this.push({ kind: 'tree', before: s.optree, after, dropped, ...(rekeyed ? { rekeyed } : {}), runs });
         this.emit(out.events, { type: 'edited', edits: cmd.edits }, more);
         if (runs) this.begin('run', by, out);
         return undefined;
@@ -388,11 +404,14 @@ export class Session {
     // (The change's own event is the next.)
     entry.at = this.seq + 1;
     switch (entry.kind) {
-      case 'tree':
+      case 'tree': {
+        // (Undone: what was dropped put back, then the keys as they were. Redone: the keys rewritten again.)
+        const overrides = back ? [...entry.dropped, ...(entry.rekeyed?.back ?? [])] : entry.rekeyed?.forward ?? [];
         this.emit(out.events, { type: 'tree', text: printOptree(back ? entry.before : entry.after),
-          ...(back && entry.dropped.length ? { overrides: entry.dropped } : {}) }, more);
+          ...(overrides.length ? { overrides } : {}) }, more);
         if (entry.runs) this.begin('run', by, out);
         break;
+      }
       case 'settings':
         this.emit(out.events, { type: 'settings', changes: back ? entry.before : entry.after }, more);
         if (entry.mesh && (s.source !== undefined || s.optree.nodes.length)) this.remesh(by, out);

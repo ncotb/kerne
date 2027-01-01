@@ -53,7 +53,18 @@ export type TreeEdit =
   /** A group renamed. */
   | { op: 'rename'; id: string; name: string }
   /** The rollback bar moved (the place counted with the bar taken out), or taken away with no place. */
-  | { op: 'bar'; at?: TreePlace };
+  | { op: 'bar'; at?: TreePlace }
+  /**
+   * Every reference to one stable name pointed at another (a repair of a lost reference): in the operations' values,
+   * and among the names of every override's and selection's key. Where an override's key so rewritten meets one
+   * already there, the one there stays and takes from the other only the slots it lacks.
+   */
+  | { op: 'refer'; from: string; to: string }
+  /**
+   * Every reference to a detail below a part (`faces/face#12`) pointed at another detail of it: the overrides' and
+   * selection's keys whose last name is `part` and whose detail is `from`, exactly. Keys meeting as `refer`'s do.
+   */
+  | { op: 'detail'; part: string; from: string; to: string };
 
 /** Who caused an event. */
 export interface Who {
