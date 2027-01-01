@@ -2705,7 +2705,7 @@ const CIRCLE9 = { xy: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -
  * Area 20 pi. `gap` moves its last row that far along y (open by that much at the seam), the part's uncertainty and
  * the face's tolerance as given.
  */
-function tube(tinyArc: boolean, gap = 0, uncertainty?: number, faceTolerance?: number): BrepBuilder {
+function tube(tinyArc: boolean, gap = 0, uncertainty?: number, faceTolerance?: number, sense = true): BrepBuilder {
   const u = tinyArc ? 1e-3 : uncertainty;
   const b = new BrepBuilder(u === undefined ? {} : { uncertainty: u });
   const poles = CIRCLE9.xy.map(([x, y], i) => [[2 * x!, 2 * y! + (i === 8 ? gap : 0), 0],
@@ -2723,7 +2723,7 @@ function tube(tinyArc: boolean, gap = 0, uncertainty?: number, faceTolerance?: n
     ? [b.addEdge({ curve: bottom, start: v0, end: va, sameSense: true, range: [0, a] }),
       b.addEdge({ curve: bottom, start: va, end: v0, sameSense: true, range: [a, 2 * Math.PI] })]
     : [b.addEdge({ curve: bottom, start: v0, end: v0, sameSense: true })];
-  sheet(b, b.addFace({ surface, sameSense: true, ...(faceTolerance === undefined ? {} : { tolerance: faceTolerance }),
+  sheet(b, b.addFace({ surface, sameSense: sense, ...(faceTolerance === undefined ? {} : { tolerance: faceTolerance }),
     loops: [{ kind: 'edge', bound: 'outer', sense: true,
       coedges: bottomUses.map((edge) => ({ edge, orientation: 'forward' as const })) },
     { kind: 'edge', bound: 'inner', sense: true, coedges: [{ edge: e1, orientation: 'reversed' }] }] }));
@@ -3250,6 +3250,11 @@ export const tubeGapFaceTolerance = (): BrepBuilder => tube(false, 5e-4, undefin
 export const tubeGapUncertainty = (): BrepBuilder => tube(false, 5e-4, 1e-3);
 export const tubeGapBySize = (): BrepBuilder => tube(false, 5e-9);
 export const tubeGapOpen = (): BrepBuilder => tube(false, 3e-5);
+/**
+ * tubeGapOpen with its face against the surface's sense, its loops as they are: their area in (u, v), zero in truth,
+ * its roundoff read against the sense the other way.
+ */
+export const tubeGapOpenAgainst = (): BrepBuilder => tube(false, 3e-5, undefined, undefined, false);
 
 /**
  * The unit sphere's upper half as a rational B-spline (u round, closed; v a quarter circle up to the pole, its top
@@ -4976,7 +4981,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   bumpPatch: () => bumpPatch(), halfBump: () => bumpPatch(true), tailCorner, noseSpan,
   bumpPair: () => bumpPair(), bumpPairSharpFirst: () => bumpPair(0.1, true),
   sineSheet40: () => sineSheet(40), thinBand, tubeGapFaceTolerance, tubeGapUncertainty,
-  tubeGapBySize, tubeGapOpen, torusOuterHalf, lanternBand: () => lanternBand(),
+  tubeGapBySize, tubeGapOpen, tubeGapOpenAgainst, torusOuterHalf, lanternBand: () => lanternBand(),
   lanternSliver: () => lanternBand(0.3), meridianHemisphereLoose, offPoleRest: () => offPoleRest(),
   seamHemisphere: () => seamHemisphere(true), seamHemisphereBare: () => seamHemisphere(false),
   seamHemisphereSame: () => seamHemisphere(false, true),

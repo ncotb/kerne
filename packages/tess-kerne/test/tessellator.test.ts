@@ -1060,7 +1060,7 @@ function cageFace(which: 0 | 1, reversed: boolean): { model: BrepBuilder; patch:
   b.addItem({ kind: 'face', ref: face, id: 8 });
   const dot = (a: readonly number[], c: readonly number[]) => a[0]! * c[0]! + a[1]! * c[1]! + a[2]! * c[2]!;
   const { origin: O, axis: A, xDir: X } = CAGE_SPHERE;
-  const Y = [A[1] * X[2] - A[2] * X[1], A[2] * X[0] - A[0] * X[2], A[0] * X[1] - A[1] * X[0]];
+  const Y = [A[1]! * X[2]! - A[2]! * X[1]!, A[2]! * X[0]! - A[0]! * X[2]!, A[0]! * X[1]! - A[1]! * X[0]!];
   const sinV0 = dot(CAGE_CIRCLE.origin.map((x, i) => x - O[i]!), A) / R;
   let patch = 0, last: [number, number] | undefined;
   const N = 20000;
@@ -1091,7 +1091,7 @@ test('a loose face on a sphere near its pole, its loop an arc of a latitude and 
       const want = reversed ? sphere - patch : patch, got = areas(r).get(7), what =
         `face ${which}, reversed ${reversed}, deflection ${linearDeflection}`;
       assert.ok(got !== undefined && Math.abs(got - want) <= 0.02 * want, `${what}: ${got} against ${want}`);
-      assert.equal(r.kerne!.holesOnly.includes(7), reversed, what);
+      assert.equal((r.kerne!.holesOnly ?? []).includes(7), reversed, what);
     }
   }
 });
