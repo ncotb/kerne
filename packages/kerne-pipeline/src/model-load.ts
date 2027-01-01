@@ -499,20 +499,23 @@ export async function loadModelIn(source: ModelSource, settings: TessellationSet
 }
 
 /** The scene as chooseFileMeshes and judgeFileMeshes see it for the parts without a B-rep: B-rep parts' file meshes
- * left out (theirs are judged and chosen once each is healed: meshModelIn), the other parts themselves. */
-const plainParts = (scene: Scene): Scene => ({ ...scene, parts: scene.parts.map((p) => (p.brep
-  ? { ...p, meshesFromFile: [] } : p)) });
+ * left out (theirs are judged and chosen once each is healed: meshModelIn), the other parts themselves; `only`, of
+ * those only the parts it holds. */
+const plainParts = (scene: Scene, only?: ReadonlySet<number>): Scene => ({ ...scene, parts: scene.parts.map((p, i) =>
+  (p.brep || (only && !only.has(i)) ? { ...p, meshesFromFile: [] } : p)) });
 
 /**
  * The file meshes of the parts without a B-rep, those without records judged in the pool's workers (cad-scene's
  * judgeFileMeshes; none with `judge` false), and each such part's mesh chosen again from them under the settings
  * (chooseFileMeshes), each part whose meshes' records or drawn mesh changed told (`files`, with edges found where the
- * mesh drawn has none). Returns the judging's and the choice's diagnostics.
+ * mesh drawn has none). `parts`, only these of them (the others left exactly as they are). Returns the judging's and
+ * the choice's diagnostics.
  */
-async function chooseFiles(scene: Scene, settings: TessellationSettings, workers: number,
+export async function chooseFiles(scene: Scene, settings: TessellationSettings, workers: number,
   tessellation: Pick<Tessellation, 'get'>, emit: (e: ModelEvent, transfer?: ArrayBuffer[]) => void,
-  cancelled: () => boolean, edges?: EdgeDetection, judge = true): Promise<Diagnostic[]> {
-  const slot = slotOf(settings), limits = limitsOf(settings), plain = plainParts(scene);
+  cancelled: () => boolean, edges?: EdgeDetection, judge = true, parts?: readonly number[]): Promise<Diagnostic[]> {
+  const only = parts && new Set(parts);
+  const slot = slotOf(settings), limits = limitsOf(settings), plain = plainParts(scene, only);
   const { workers: n, pool } = await tessellation.get(settings, workers);
   if (cancelled()) return [];
   const unjudged = new Set(plain.parts.flatMap((p) => (p.meshesFromFile ?? []).filter((m) => !m.faceTriageRecords)));
@@ -525,6 +528,7 @@ async function chooseFiles(scene: Scene, settings: TessellationSettings, workers
   const placed = placedParts(scene);
   for (const [part, p] of scene.parts.entries()) {
     const own = p.meshesFromFile ?? [], drawn = p[slot];
+    // (A part `only` leaves out is neither judged nor chosen (plainParts): its mesh drawn stays, nothing unjudged.)
     if (p.brep || !placed.has(part) || (drawn === was[part] && !own.some((m) => unjudged.has(m)))) continue;
     const found = drawn && drawn !== was[part] && needsEdges(drawn) ? edgesOf(drawn, edges) : undefined;
     emit({ type: 'files', part, meshes: own.map(factsOf), ...(drawn ? { drawn: own.indexOf(drawn) } : {}),

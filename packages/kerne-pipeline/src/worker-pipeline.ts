@@ -5,12 +5,14 @@
 //
 // The host's WorkHost is bridged: says in order; each blob hashed in the worker and its bytes transferred, put with
 // the hash (BlobStore.put's third argument), so this thread neither hashes nor copies a large array; a read answered
-// with its bytes transferred; the session's state sent at each start as the snapshot the work reads (settings,
-// detection, overrides), never the live object. A stop reaches the worker, and nothing the work says after it is
+// with its bytes transferred, a source's too (WorkHost.source, where the host has it); the session's state sent at
+// each start as the snapshot the work reads (the optree as its text, settings, detection, overrides), never the live
+// object. A stop reaches the worker, and nothing the work says after it is
 // passed on, whatever was already on its way; its end can still come late, as the worker's heavy steps (an import,
 // an export's encoding) are synchronous and see the stop only between them.
 
 import { type ResourceLimits, Worker } from 'node:worker_threads';
+import { printOptree } from '@ncotb/kerne-optree';
 import type { Effect, Json, Outcome, Override, Pipeline, WorkEvent, WorkHost } from '@ncotb/kerne-session';
 import { OpenError, type OpenErrorCode } from './open-error.ts';
 import type { TessellationSettings } from './settings.ts';
@@ -44,6 +46,10 @@ export type WorkerPipelineErrorCode = 'workerLost' | 'setupFailed';
 
 /** The session's state as the work reads it, sent at each start. */
 export interface SharedSnapshot {
+  /** The optree, as its text (kerne-optree's printOptree; records and all). */
+  optree: string;
+  /** Whether the host finds sources (WorkHost.source). */
+  source: boolean;
   /** The meshing and healing settings, by key. */
   settings: [string, Json][];
   /** Mesh edge detection's values; null, none set. */
@@ -65,7 +71,8 @@ export type ToWorker =
   | { t: 'start'; effect: Extract<Effect, { start: number }>; shared: SharedSnapshot }
   | { t: 'stop'; work: number }
   | { t: 'read'; id: number; name?: string; bytes?: Uint8Array; error?: CrossedError }
-  | { t: 'put'; id: number; error?: CrossedError };
+  | { t: 'put'; id: number; error?: CrossedError }
+  | { t: 'source'; id: number; bytes?: Uint8Array; error?: CrossedError };
 
 /** What the worker sends the host's thread. */
 export type FromWorker =
@@ -74,6 +81,7 @@ export type FromWorker =
   | { t: 'say'; work: number; event: WorkEvent }
   | { t: 'put'; work: number; id: number; bytes: Uint8Array; kind: string; hash: string }
   | { t: 'read'; work: number; id: number; file: Json }
+  | { t: 'source'; work: number; id: number; named: Parameters<NonNullable<WorkHost['source']>>[0] }
   | { t: 'end'; work: number; outcome: Outcome; detail?: Json };
 
 /** An error as it crosses threads. */
@@ -150,6 +158,17 @@ export function workerPipeline(opts: WorkerPipelineOptions): WorkerPipeline {
         }).catch(fail);
         return;
       }
+      case 'source': {
+        const fail = (e: unknown) => w.postMessage({ t: 'source', id: m.id, error: crossed(e) } satisfies ToWorker);
+        if (!s || s.stopped) return fail(new Error('work stopped'));
+        if (!s.host.source) return w.postMessage({ t: 'source', id: m.id } satisfies ToWorker);
+        s.host.source(m.named).then((b) => {
+          const bytes = b && owned(b);
+          w.postMessage({ t: 'source', id: m.id, ...(bytes ? { bytes } : {}) } satisfies ToWorker,
+            bytes ? [bytes.buffer] : []);
+        }).catch(fail);
+        return;
+      }
       case 'end':
         if (s) {
           works.delete(m.work);
@@ -177,7 +196,8 @@ export function workerPipeline(opts: WorkerPipelineOptions): WorkerPipeline {
       const w = started();
       return new Promise((resolve) => {
         works.set(effect.start, { host, stopped: false, resolve });
-        const shared: SharedSnapshot = { settings: [...host.shared.settings], detection: host.shared.detection,
+        const shared: SharedSnapshot = { optree: printOptree(host.shared.optree), source: !!host.source,
+          settings: [...host.shared.settings], detection: host.shared.detection,
           overrides: [...host.shared.overrides] };
         w.postMessage({ t: 'start', effect, shared } satisfies ToWorker);
       });

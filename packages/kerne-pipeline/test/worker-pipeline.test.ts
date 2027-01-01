@@ -46,7 +46,7 @@ function checkedBlobs() {
 
 /** A session over a pipeline, as a server joins them: each work's says kept, its work run to its end. */
 function server(pipeline: Pipeline, settings: TessellationSettings, files: Record<string, Uint8Array>,
-  read?: (name: string) => Promise<{ name: string; bytes: Uint8Array }>) {
+  read?: (name: string) => Promise<{ name: string; bytes: Uint8Array }>, source?: WorkHost['source']) {
   const session = new Session({ settings: settings as unknown as Record<string, Json> });
   session.join({ client: 'c', user: 'u' });
   const blobs = checkedBlobs();
@@ -64,6 +64,7 @@ function server(pipeline: Pipeline, settings: TessellationSettings, files: Recor
       return { name, bytes: files[name]!.slice() };
     },
     shared: session.shared,
+    ...(source ? { source } : {}),
   });
   const send = async (cmd: Command) => {
     const r = session.command('c', cmd);
@@ -410,3 +411,31 @@ test('worker pipeline: Node\'s alone, so no other module of the package imports 
     assert.doesNotMatch(text, /from '(node:[^']+|\.\/(worker-pipeline|pipeline-worker)\.ts)'/, f);
   }
 });
+
+test('worker pipeline: an optree run, the tree sent as its text, its source asked for across the threads',
+  async (t) => {
+    const settings = { ...defaultSettings('coarse'), heal: false };
+    const tet = new TextEncoder().encode(['solid t', 'facet normal 0 0 0', 'outer loop', 'vertex 0 0 0',
+      'vertex 1 0 0', 'vertex 0 1 0', 'endloop', 'endfacet', 'endsolid t', ''].join('\n'));
+    const h = await hex(tet);
+    const asked: unknown[] = [];
+    const source: WorkHost['source'] = async (named) => {
+      asked.push(named);
+      return named.sha256 === h ? tet.slice() : undefined;
+    };
+    const there = server(inWorker(t, settings), settings, {}, undefined, source);
+    const [run] = await there.send({ type: 'edit', edits: [{ op: 'insert',
+      text: `import a1 "t.stl" size=${tet.length} sha256=${h}\n` }] });
+    assert.equal(run!.outcome, 'done', JSON.stringify(run!.detail));
+    assert.deepEqual(asked, [{ name: 't.stl', size: tet.length, sha256: h }]);
+    const evs = there.said.get(run!.work)!.map((e) => e.type).filter((x) => x !== 'importing');
+    assert.deepEqual(evs.slice(0, 2), ['ran', 'scene']);
+    assert.equal(evs.at(-1), 'done');
+    // A host without `source`: the import has none, its outcome failed.
+    const none = server(inWorker(t, settings), settings, {});
+    const [bare] = await none.send({ type: 'edit', edits: [{ op: 'insert',
+      text: `import a1 "t.stl" size=${tet.length} sha256=${h}\n` }] });
+    assert.equal(bare!.outcome, 'done', JSON.stringify(bare!.detail));
+    assert.deepEqual(none.said.get(bare!.work)!.map((e) => e.type).filter((x) => x !== 'importing').slice(0, 1),
+      ['ran']);
+  });

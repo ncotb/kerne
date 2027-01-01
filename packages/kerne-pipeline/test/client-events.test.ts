@@ -68,7 +68,8 @@ async function decodeAll(evs: readonly WorkEvent[], fetch: FetchBlob): Promise<C
 
 /**
  * A model worker's event as a client gets it: its model and analysis gone (the model compared by fetchPartModel),
- * a scene's parts' models absent (as postable's), import progress left out (its throttle is by time).
+ * a scene's parts' models absent (as postable's) and no part held (a load keeps nothing from before), import progress
+ * left out (its throttle is by time).
  */
 function asClient(e: ModelEvent): unknown {
   if (e.type === 'mesh' || e.type === 'held') {
@@ -81,7 +82,7 @@ function asClient(e: ModelEvent): unknown {
   }
   if (e.type === 'scene') {
     return { ...e, scene: { ...e.scene, parts: e.scene.parts.map((p) => (p.brep ? { ...p,
-      brep: { model: undefined } } : p)) } };
+      brep: { model: undefined } } : p)) }, held: new Map() };
   }
   return e;
 }

@@ -49,9 +49,13 @@ export function memoryBlobs() {
   } };
 }
 
-/** A session and its pipeline, as a server joins them: each command's events kept, its work run to its end. */
+/**
+ * A session and its pipeline, as a server joins them: each command's events kept, its work run to its end; `sources`,
+ * the bytes its host's `source` finds by SHA-256 (each ask kept in `asked`), where given.
+ */
 export function server(settings: TessellationSettings, files: Record<string, Uint8Array>, delay = 0,
-  oracle?: Promise<string | undefined>, edges = false) {
+  oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>) {
+  const asked: Parameters<NonNullable<WorkHost['source']>>[0][] = [];
   const json = settings as unknown as Record<string, Json>;
   const session = new Session({ settings: json, digestEvery: 1 });
   session.join({ client: 'c', user: 'u' });
@@ -72,6 +76,10 @@ export function server(settings: TessellationSettings, files: Record<string, Uin
       return { name, bytes: files[name]! };
     },
     shared: session.shared,
+    ...(sources ? { source: async (named: Parameters<NonNullable<WorkHost['source']>>[0]) => {
+      asked.push(named);
+      return sources.get(named.sha256);
+    } } : {}),
   });
   /** A command sent; its work's ends, in order: [work, outcome, detail]. */
   const send = async (cmd: Command) => {
@@ -91,5 +99,5 @@ export function server(settings: TessellationSettings, files: Record<string, Uin
     }
     return ends;
   };
-  return { session, blobs, pipeline, events, said, send, host, disposed };
+  return { session, blobs, pipeline, events, said, send, host, disposed, asked };
 }

@@ -406,6 +406,16 @@ export class Fragments {
     if (operation !== undefined) this.byOperation.set(operation, fragment);
   }
 
+  /**
+   * Puts `fragment` in the stead of the one held under `key` (healRest's, say): under its key, and as the latest of
+   * every operation whose latest that one was.
+   */
+  replace(key: string, fragment: Fragment): void {
+    const was = this.byKey.get(key);
+    this.byKey.set(key, fragment);
+    if (was) for (const [op, f] of this.byOperation) if (f === was) this.byOperation.set(op, fragment);
+  }
+
   /** The latest fragment made for an operation. */
   latest(operation: string): Fragment | undefined {
     return this.byOperation.get(operation);
@@ -443,9 +453,9 @@ export async function importKeys(tree: Optree, versions: FragmentVersions = FRAG
  * `optree.notReady` (`notImported`) where none is at hand; a failed import (`failed` in `failures`) or one whose source
  * can't be opened (`noSource`) says so.
  */
-export function importRunner(fragments: Fragments, keys: ReadonlyMap<string, { params: ImportParams; key: string }
-  | Problem>, failures: ReadonlyMap<string, { why: 'noSource' | 'failed'; diagnostics: Diagnostic[] }> = new Map()):
-  Runner {
+export function importRunner(fragments: Pick<Fragments, 'get'>,
+  keys: ReadonlyMap<string, { params: ImportParams; key: string } | Problem>,
+  failures: ReadonlyMap<string, { why: 'noSource' | 'failed'; diagnostics: Diagnostic[] }> = new Map()): Runner {
   const inner = graftRunner((op) => {
     const k = keys.get(op.id);
     if (!k) return problem('optree.notReady', { operation: op.id, type: op.type, why: 'notImported' });

@@ -6,13 +6,17 @@
 // What differs from the model worker's events: a part's B-rep model stays a hash (`modelBlob`), fetched when asked
 // (fetchPartModel), and no analysis comes with it (the server keeps analyses: their shell volumes are in the measures);
 // a `files` event has no `back` (the server holds its own meshes, never lent by a client); a scene's parts' `brep`
-// holds no model, as postable's. A join's events (kerne-session's joinEvents: the scene, the parts kept, the end) are
+// holds no model, as postable's; a scene's `held` parts (an optree's run: what the server kept for them) come as
+// ClientHeld, their models hashes too. An optree's work adds `ran` (its outcomes and names table), `tree` (a load's
+// text) and `saved`. A join's events (kerne-session's joinEvents: the scene, the parts kept, the end) are
 // work events too and decode the same way.
 
 import { openBrep } from '@ncotb/cad-brep';
 import type { Diagnostic, Measures, Mesh, Scene } from '@ncotb/cad-scene';
-import type { WorkEvent } from '@ncotb/kerne-session';
+import { type Made, Names, type Outcome } from '@ncotb/kerne-optree';
+import type { Json, WorkEvent } from '@ncotb/kerne-session';
 import { decodeBlob, decodeMesh } from './blobs.ts';
+import type { FileNote } from './file-codes.ts';
 import type { FileMeshFacts, ModelEvent } from './model-load.ts';
 import type { PartModel } from './part-model.ts';
 import { SLOTS } from './mesh-lending.ts';
@@ -34,6 +38,57 @@ export type ClientHeldEvent = Omit<Of<'held'>, 'model' | 'analysis'> & {
   modelBlob: string;
 };
 
+/**
+ * What a part of a run's scene had already (the server's keep): no mesh, held or files event comes for it. Its slot's
+ * mesh is in the scene.
+ */
+export interface ClientHeld {
+  /** Its B-rep model's blob (fetchPartModel), where it has a B-rep. */
+  modelBlob?: string;
+  /** Its measures. */
+  measures?: Measures;
+  /** What judging gave its file meshes, in their order. */
+  facts?: FileMeshFacts[];
+  /** The file mesh its slot draws (an index into them). */
+  drawn?: number;
+  /** Edges found on the mesh drawn, which has none of its own. */
+  foundEdges?: Float32Array;
+}
+
+/** A scene as a client gets it: the model worker's, with what its held parts have, by part. */
+export type ClientSceneEvent = Of<'scene'> & {
+  /** The parts that have their meshes already, and what they have. */
+  held: Map<number, ClientHeld>;
+};
+
+/** An optree's run: each operation's outcome and the names table, and what opening its sources noted. */
+export interface RanEvent {
+  /** What it is. */
+  type: 'ran';
+  /** Each operation's outcome, in the tree's order. */
+  outcomes: Outcome[];
+  /** The names of what the operations made. */
+  names: Names;
+  /** What opening the imports' sources noted (kept sources missing or changed). */
+  notes: FileNote[];
+}
+
+/** A load's text, as the file has it: the optree and its records. */
+export interface TreeEvent {
+  /** What it is. */
+  type: 'tree';
+  /** The text. */
+  text: string;
+}
+
+/** A save written: the file it went to, where the request named one. */
+export interface SavedEvent {
+  /** What it is. */
+  type: 'saved';
+  /** The request's `file`. */
+  file?: Json;
+}
+
 /** An export's progress: parts meshed for it of those to mesh. */
 export interface ExportProgressEvent {
   /** What it is. */
@@ -45,8 +100,9 @@ export interface ExportProgressEvent {
 }
 
 /** A work event as the viewer takes it (the file's comment). */
-export type ClientEvent = Exclude<ModelEvent, { type: 'mesh' | 'held' | 'files' }> | ClientMeshEvent
-  | ClientHeldEvent | Omit<Of<'files'>, 'back'> | ExportProgressEvent;
+export type ClientEvent = Exclude<ModelEvent, { type: 'mesh' | 'held' | 'files' | 'scene' }> | ClientMeshEvent
+  | ClientHeldEvent | Omit<Of<'files'>, 'back'> | ClientSceneEvent | ExportProgressEvent | RanEvent | TreeEvent
+  | SavedEvent;
 
 /** Why a work event couldn't be decoded. */
 export type DecodeErrorCode = 'unknownEvent' | 'field' | 'fetch';
@@ -98,9 +154,13 @@ const partOf = (ev: WorkEvent): number => {
  * one blob is one mesh (a slot and the file mesh it is, as the model worker's); across parts, each part its own Mesh,
  * its arrays views on the same bytes (the page lends, restores and disposes meshes per part).
  */
-async function sceneOf(value: unknown, get: (field: string, hash: unknown) => Promise<Uint8Array>): Promise<Scene> {
+async function sceneOf(value: unknown, get: (field: string, hash: unknown) => Promise<Uint8Array>):
+  Promise<{ scene: Scene; held: Map<number, ClientHeld> }> {
   const s = value as Scene;
-  const parts = await Promise.all(s.parts.map(async (p) => {
+  const held = new Map<number, ClientHeld>();
+  const parts = await Promise.all(s.parts.map(async (raw, i) => {
+    const { held: h, ...p } = raw as typeof raw & { held?: Record<string, unknown> };
+    if (h) held.set(i, await heldOf(h, get));
     const meshes = new Map<string, Promise<Mesh>>();
     const mesh = (ref: unknown): Promise<Mesh> => {
       const hash = (ref as { blob?: unknown } | null)?.blob;
@@ -115,7 +175,33 @@ async function sceneOf(value: unknown, get: (field: string, hash: unknown) => Pr
     for (const k of SLOTS) if (p[k]) q[k] = await mesh(p[k]);
     return q;
   }));
-  return { ...s, parts };
+  return { scene: { ...s, parts }, held };
+}
+
+/** A held part's blobs fetched and decoded (its model left a hash). */
+async function heldOf(h: Record<string, unknown>, get: (field: string, hash: unknown) => Promise<Uint8Array>):
+  Promise<ClientHeld> {
+  if (h.model !== undefined && typeof h.model !== 'string') {
+    throw new DecodeError('field', 'scene', 'held.model', 'a held part\'s model names no blob');
+  }
+  if (h.drawn !== undefined && typeof h.drawn !== 'number') {
+    throw new DecodeError('field', 'scene', 'held.drawn', 'a held part\'s drawn mesh is no index');
+  }
+  const one = (k: string) => (h[k] === undefined ? undefined : get(`held.${k}`, h[k]).then(decodeBlob));
+  const [measures, facts, foundEdges] = await Promise.all([one('measures'), one('facts'), one('foundEdges')]);
+  return { ...(h.model !== undefined ? { modelBlob: h.model as string } : {}),
+    ...(measures ? { measures: measures as Measures } : {}), ...(facts ? { facts: facts as FileMeshFacts[] } : {}),
+    ...(h.drawn !== undefined ? { drawn: h.drawn as number } : {}),
+    ...(foundEdges ? { foundEdges: foundEdges as Float32Array } : {}) };
+}
+
+/** A names blob ([operation, offset, limit] in the order they ran) as the table. */
+function namesOf(v: unknown): Names {
+  const ok = Array.isArray(v) && v.every((x) => Array.isArray(x) && x.length === 3 && typeof x[0] === 'string'
+    && typeof x[1] === 'number' && typeof x[2] === 'number');
+  if (!ok) throw new DecodeError('field', 'ran', 'names', 'ran\'s names are not [operation, offset, limit] rows');
+  return new Names((v as [string, number, number][]).map(([op, offset, limit]): [string, Made] =>
+    [op, { offset, limit }]));
 }
 
 /** A work event back into the event the viewer takes (the file's comment); rejects with a DecodeError. */
@@ -135,8 +221,20 @@ export async function decodeWorkEvent(ev: WorkEvent, fetch: FetchBlob): Promise<
       if (typeof ev.edgeParts !== 'number') {
         throw new DecodeError('field', ev.type, 'edgeParts', 'scene says no count of edge parts');
       }
-      return { type: 'scene', scene: await sceneOf(await blob('scene'), get), edgeParts: ev.edgeParts };
+      const { scene, held } = await sceneOf(await blob('scene'), get);
+      return { type: 'scene', scene, edgeParts: ev.edgeParts, held };
     }
+    case 'ran': {
+      const [outcomes, names, notes] = await Promise.all([blob('outcomes'), blob('names'), blob('notes')]);
+      if (!Array.isArray(outcomes)) throw new DecodeError('field', ev.type, 'outcomes', 'ran\'s outcomes are no list');
+      if (!Array.isArray(notes)) throw new DecodeError('field', ev.type, 'notes', 'ran\'s notes are no list');
+      return { type: 'ran', outcomes: outcomes as Outcome[], names: namesOf(names), notes: notes as FileNote[] };
+    }
+    case 'tree':
+      if (typeof ev.text !== 'string') throw new DecodeError('field', ev.type, 'text', 'tree says no text');
+      return { type: 'tree', text: ev.text };
+    case 'saved':
+      return { type: 'saved', ...(ev.file !== undefined ? { file: ev.file } : {}) };
     case 'mesh': {
       const part = partOf(ev);
       if (typeof ev.model !== 'string') throw new DecodeError('field', ev.type, 'model', 'mesh names no model');

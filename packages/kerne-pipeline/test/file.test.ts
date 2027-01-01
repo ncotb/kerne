@@ -274,3 +274,45 @@ test('importSources: the kept source first, else one found elsewhere with the re
   assert.equal(await importSources(() => bytes, elsewhere(bytes), notes)(params('part.xyz', hash)), undefined);
   assert.deepEqual([asked, notes.length], [0, 1]);
 });
+
+test('resources: each opened kept, else given beside the source, else found, by name and hash; one missing or '
+  + 'changed leaves the import without a source; a save keeps each by its hash', async () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const main = enc('{"asset":{"version":"2.0"}}'), bin = enc('bin'), png = enc('png'), junk = enc('junk');
+  const [hm, hb, hp] = [await hexOf(main), await hexOf(bin), await hexOf(png)];
+  const p = params('m.gltf', hm, { keep: true });
+  p.source.resources = [{ name: 'a.png', sha256: hp }, { name: 'z.bin', sha256: hb }];
+  const want = { format: 'gltf', bytes: main, name: 'm.gltf', resources: { 'a.png': png, 'z.bin': bin } };
+  // (importSources' `kept` is synchronous: the hashes worked out first.)
+  const table = new Map<string, Uint8Array>([[hm, main], [hb, bin], [hp, png]]);
+  const kept = (...have: Uint8Array[]) => (h: string) => (have.includes(table.get(h)!) ? table.get(h) : undefined);
+  let notes: FileNote[] = [];
+  const asked: string[] = [];
+  const found = (b: Uint8Array | undefined) => async (r: { name: string }) => (asked.push(r.name), b);
+  // All kept: nothing asked.
+  assert.deepEqual(await importSources(kept(main, bin, png), undefined, notes, found(junk))(p), want);
+  assert.deepEqual([asked, notes], [[], []]);
+  // The source kept, a resource found by the fetcher; another given beside the source elsewhere wins over it.
+  assert.deepEqual(await importSources(kept(main, bin), undefined, notes, async (r) => (asked.push(r.name),
+    r.name === 'a.png' ? png : undefined))(p), want);
+  assert.deepEqual(asked.splice(0), ['a.png']);
+  const elsewhere = async () => ({ bytes: main, resources: { 'a.png': png, 'z.bin': bin } });
+  assert.deepEqual(await importSources(undefined, elsewhere, notes, found(junk))(p), want);
+  assert.deepEqual([asked, notes], [[], []]);
+  // One missing: no source, nothing said; one changed: no source, said with both hashes.
+  assert.equal(await importSources(kept(main, bin), undefined, notes, found(undefined))(p), undefined);
+  assert.deepEqual(notes, []);
+  assert.equal(await importSources(kept(main, bin), undefined, notes, found(junk))(p), undefined);
+  assert.deepEqual(names(notes), [['load.sourceChanged', { name: 'a.png', sha256: hp, actual: await hexOf(junk) }]]);
+  notes = [];
+  // A save keeps the source and each resource by its own hash; one not at hand is noted by its name.
+  const store = new PartStore(), fragments = new Fragments();
+  fragments.set(await fragmentKey(p), await fragment(store, 'g'), 'a1');
+  const tree: Optree = { version: 1, nextId: 2, records: [], nodes: [encodeImport('a1', p, 1)] };
+  const saved = await saveFile(tree, fragments, store, { source: kept(main, bin, png) });
+  assert.deepEqual(saved.blobs.filter((b) => b.kind === 'source').map((b) => [b.key, b.bytes]),
+    [[hm, main], [hp, png], [hb, bin]]);
+  assert.deepEqual(saved.notes, []);
+  const short = await saveFile(tree, fragments, store, { source: kept(main, png) });
+  assert.deepEqual(names(short.notes), [['save.noSource', { operation: 'a1', sha256: hb, resource: 'z.bin' }]]);
+});

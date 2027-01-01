@@ -1,0 +1,327 @@
+// A pipeline's optree work (pipeline.ts: run, mesh as a run, save, load, a fresh run) through a session, over the
+// stand-in tessellation: what each work says, what the keep spares, what a file carries back. The sources: an STL
+// tetrahedron (a part with no B-rep) and a STEP cube (a B-rep part), found by the host by their SHA-256.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import '../../cad-scene/test/host-modules.ts';
+import { identity, NO_MESH_JUDGE, type Scene, setMeshJudge, sha256 } from '@ncotb/cad-scene';
+import { readContainer, writeContainer } from '@ncotb/kerne-file';
+import { isRefused, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
+import { cube } from '../../cad-brep/test/models.ts';
+import { decodeBlob } from '../src/blobs.ts';
+import { decodeWorkEvent } from '../src/client-events.ts';
+import { DEFAULT_EXPORT } from '../src/export-formats.ts';
+import { exportModel } from '../src/export-model.ts';
+import { defaultSettings } from '../src/settings.ts';
+import { server } from './session-server.ts';
+
+setMeshJudge(NO_MESH_JUDGE);
+
+const hex = async (b: Uint8Array) => Buffer.from(await sha256(new Uint8Array(b))).toString('hex');
+
+const TET = new TextEncoder().encode(['solid t',
+  ...[[[0, 0, 0], [0, 1, 0], [1, 0, 0]], [[0, 0, 0], [1, 0, 0], [0, 0, 1]], [[0, 0, 0], [0, 0, 1], [0, 1, 0]],
+    [[1, 0, 0], [0, 1, 0], [0, 0, 1]]].flatMap((t) => ['facet normal 0 0 0', 'outer loop',
+    ...t.map((v) => `vertex ${v.join(' ')}`), 'endloop', 'endfacet']), 'endsolid t', ''].join('\n'));
+
+/** A cube's B-rep, placed once, as STEP. */
+async function stepCube(): Promise<Uint8Array> {
+  const s: Scene = { unit: 'millimetre', components: [], roots: [], materials: [], layers: [], overrides: [],
+    properties: {}, diagnostics: [], rootParts: [{ part: 0, transform: identity() }],
+    parts: [{ name: 'c', sources: [], properties: {}, origin: [0, 0, 0], brep: { model: cube().finish() } }] };
+  const x = await exportModel(s, { ...DEFAULT_EXPORT, format: 'step', name: 'c' });
+  const parts = x.chunks.map((c) => (typeof c === 'string' ? new TextEncoder().encode(c) : c));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** Chunks as one array. */
+function joinBytes(chunks: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
+}
+
+const types = (evs: readonly WorkEvent[]) => evs.map((e) => e.type).filter((t) => t !== 'importing');
+
+/**
+ * A server whose host finds both sources, and the import lines naming them (`keep` where asked); its stand-in meshes
+ * after `delay` ms.
+ */
+async function setUp(keep = false, delay = 0) {
+  const stp = await stepCube(), tet = TET.slice();
+  const [hs, ht] = [await hex(stp), await hex(tet)];
+  const sources = new Map([[hs, stp], [ht, tet]]);
+  const sv = server(defaultSettings('medium'), {}, delay, undefined, false, sources);
+  const k = keep ? ' keep=yes' : '';
+  const lines = `import a1 "c.stp" size=${stp.length} sha256=${hs}${k}\n`
+    + `import a2 "t.stl" size=${tet.length} sha256=${ht}${k}\n`;
+  return { sv, lines, hs, ht, sources };
+}
+
+/** The scene blob a work's scene event names, decoded. */
+const sceneOf = (sv: ReturnType<typeof server>, evs: readonly WorkEvent[]) => {
+  const ev = evs.find((e) => e.type === 'scene')!;
+  return decodeBlob(sv.blobs.kept.get(ev.scene as string)!.bytes) as { parts: Record<string, unknown>[] };
+};
+
+test('run: ran, the scene, each part meshed, the end; mesh again reuses the keep; new settings mesh again',
+  async () => {
+    const { sv, lines, hs, ht } = await setUp();
+    const [run] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+    assert.equal(run!.outcome, 'done', JSON.stringify(run!.detail));
+    const first = sv.said.get(run!.work)!;
+    const t1 = types(first);
+    assert.equal(t1[0], 'ran');
+    assert.equal(t1[1], 'scene');
+    assert.equal(t1.at(-1), 'done');
+    assert.ok(t1.includes('mesh') && t1.includes('files'), t1.join(' '));
+    assert.deepEqual(sv.asked.map((a) => a.sha256).sort(), [hs, ht].sort());
+    // ran: both imports ran; the names table a row per import.
+    const ran = first.find((e) => e.type === 'ran')!;
+    const outcomes = decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as { operation: string;
+      status: string }[];
+    assert.deepEqual(outcomes.map((o) => [o.operation, o.status]), [['a1', 'ran'], ['a2', 'ran']]);
+    const names = decodeBlob(sv.blobs.kept.get(ran.names as string)!.bytes) as [string, number, number][];
+    assert.deepEqual(names.map((n) => n[0]), ['a1', 'a2']);
+    // As a client decodes it: the same rows, a Names table.
+    const ranAs = await decodeWorkEvent(ran, async (h) => sv.blobs.kept.get(h)!.bytes);
+    assert.ok(ranAs.type === 'ran');
+    assert.deepEqual([...ranAs.names.entries()].map(([op, m]) => [op, m.offset, m.limit]), names);
+    assert.ok(names.every((n) => n[1] !== n[2]));
+    assert.deepEqual(decodeBlob(sv.blobs.kept.get(ran.notes as string)!.bytes), []);
+    // Nothing held the first time.
+    assert.ok(sceneOf(sv, first).parts.every((p) => p.held === undefined));
+
+    // Mesh again: the tree run again, every part held, nothing meshed; no source asked again.
+    const [again] = await sv.send({ type: 'mesh' });
+    assert.equal(again!.outcome, 'done', JSON.stringify(again!.detail));
+    const second = sv.said.get(again!.work)!;
+    assert.deepEqual(types(second), ['ran', 'scene', 'done']);
+    assert.equal(sv.asked.length, 2);
+    const parts = sceneOf(sv, second).parts;
+    const held = parts.map((p) => p.held as Record<string, unknown> | undefined);
+    assert.ok(held.every((h) => h !== undefined));
+    const brepAt = parts.findIndex((p) => p.brep !== undefined), plainAt = 1 - brepAt;
+    assert.equal(typeof held[brepAt]!.model, 'string');
+    assert.equal(typeof held[plainAt]!.facts, 'string');
+    assert.equal(held[plainAt]!.drawn, 0);
+    assert.ok(parts.every((p) => p.meshForRendering !== undefined));
+    // As a client decodes it: the held parts by index, the B-rep part's model a blob.
+    const scene = await decodeWorkEvent(second.find((e) => e.type === 'scene')!,
+      async (h) => sv.blobs.kept.get(h)!.bytes);
+    assert.ok(scene.type === 'scene' && 'held' in scene);
+    assert.deepEqual([...scene.held.keys()].sort(), [0, 1]);
+    assert.equal(scene.held.get(brepAt)!.modelBlob, held[brepAt]!.model);
+    assert.equal(scene.held.get(plainAt)!.drawn, 0);
+    assert.ok(Array.isArray(scene.held.get(plainAt)!.facts));
+
+    // Another profile: the keep's set goes, every part meshed again.
+    const [fine] = await sv.send({ type: 'settings', changes: { profile: 'fine' }, mesh: true });
+    assert.equal(fine!.outcome, 'done', JSON.stringify(fine!.detail));
+    const third = types(sv.said.get(fine!.work)!);
+    assert.ok(third.includes('mesh') && third.includes('files'), third.join(' '));
+    // Healing's settings: no change to the keep.
+    const [heal] = await sv.send({ type: 'settings', changes: { healFit: 0.5 }, mesh: true });
+    assert.deepEqual(types(sv.said.get(heal!.work)!), ['ran', 'scene', 'done']);
+  });
+
+test('save and load: the file carries the tree, the fragments, the parts, the scene; loaded, nothing opened',
+  async () => {
+    const { sv, lines, hs, ht } = await setUp(true);
+    await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+    const [saved] = await sv.send({ type: 'save', request: { name: 'm', meshes: true, file: { name: 'm.kzip' } } });
+    assert.equal(saved!.outcome, 'done', JSON.stringify(saved!.detail));
+    const d = saved!.detail as { blob: string; name: string; notes: string };
+    assert.equal(d.name, 'm.kzip');
+    assert.deepEqual(decodeBlob(sv.blobs.kept.get(d.notes)!.bytes), []);
+    assert.equal(sv.said.get(saved!.work)!.at(-1)!.type, 'saved');
+    assert.deepEqual(sv.said.get(saved!.work)!.at(-1)!.file, { name: 'm.kzip' });
+    const bytes = sv.blobs.kept.get(d.blob)!.bytes;
+    const c = readContainer(bytes);
+    assert.ok(!('code' in c));
+    const kinds = (k: string) => c.blobs.filter((b) => b.kind === k).map((b) => b.key);
+    assert.equal(kinds('fragment').length, 2);
+    assert.equal(kinds('part').length, 2);
+    assert.deepEqual(kinds('source').sort(), [hs, ht].sort());
+    assert.deepEqual(kinds('scene'), ['bar']);
+    // A part's kept meshing each: its key, the slot, the parameters' tag (16 hex digits).
+    const meshKeys = kinds('mesh').sort();
+    assert.equal(meshKeys.length, 2);
+    assert.deepEqual(meshKeys.map((k) => k.split('.')[0]).sort(), kinds('part').sort());
+    assert.ok(meshKeys.every((k) => /^[0-9a-f]{64}\.meshForRendering\.[0-9a-f]{16}$/.test(k)), meshKeys.join(' '));
+    assert.equal(new Set(meshKeys.map((k) => k.split('.')[2])).size, 1);
+    // (An import names no node: its line has no comment.)
+    const text = new TextDecoder().decode(c.text!);
+    assert.doesNotMatch(text, /^import .*#/m);
+
+    // Loaded where no source is found: the tree said first, nothing asked, the run as before.
+    const other = server(defaultSettings('medium'), { 'm.kzip': bytes }, 0, undefined, false, new Map());
+    const [loaded] = await other.send({ type: 'load', file: { name: 'm.kzip' } });
+    assert.equal(loaded!.outcome, 'done', JSON.stringify(loaded!.detail));
+    const evs = other.said.get(loaded!.work)!;
+    // Its saved meshing used: nothing meshed.
+    assert.deepEqual(types(evs), ['tree', 'ran', 'scene', 'done']);
+    assert.equal(evs[0]!.text, text);
+    assert.deepEqual(other.asked, []);
+    // Each part as it was: its held blobs (measures, facts, found edges; the model) the same bytes as a mesh again
+    // gave before the save, so the same hashes.
+    const [before] = await sv.send({ type: 'mesh' });
+    const heldOf = (s: ReturnType<typeof server>, e: readonly WorkEvent[]) => sceneOf(s, e).parts.map((p) => p.held);
+    assert.deepEqual(heldOf(other, evs), heldOf(sv, sv.said.get(before!.work)!));
+    assert.ok(heldOf(other, evs).every((h) => h !== undefined));
+    // Saved again from the loaded: the same sources kept (from the file).
+    const [resaved] = await other.send({ type: 'save', request: { name: 'n', form: 'pair' } });
+    const r = resaved!.detail as { blob: string; name: string; second: { blob: string; name: string } };
+    assert.deepEqual([r.name, r.second.name], ['n.kops', 'n.kscn']);
+    const c2 = readContainer(other.blobs.kept.get(r.second.blob)!.bytes);
+    assert.ok(!('code' in c2));
+    assert.deepEqual(c2.blobs.filter((b) => b.kind === 'source').map((b) => b.key).sort(), [hs, ht].sort());
+    // Without meshes asked: none.
+    assert.deepEqual(c2.blobs.filter((b) => b.kind === 'mesh'), []);
+    // Under other settings, the saved meshing isn't used: every part meshed.
+    const fine = server({ ...defaultSettings('fine') }, { 'm.kzip': bytes }, 0, undefined, false, new Map());
+    const [l2] = await fine.send({ type: 'load', file: { name: 'm.kzip' } });
+    const t2 = types(fine.said.get(l2!.work)!);
+    assert.ok(t2.includes('mesh') && t2.includes('files'), t2.join(' '));
+    // A request that isn't a save's: failed, coded.
+    const [bad] = await other.send({ type: 'save', request: { form: 'zip' } });
+    assert.equal(bad!.outcome, 'failed');
+    assert.equal((bad!.detail as { code: string }).code, 'save');
+  });
+
+test('a blob of a kind this build doesn\'t know survives a load and a save, byte for byte', async () => {
+  const { sv, lines } = await setUp(true);
+  await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+  const [saved] = await sv.send({ type: 'save', request: { name: 'm' } });
+  const c = readContainer(sv.blobs.kept.get((saved!.detail as { blob: string }).blob)!.bytes);
+  assert.ok(!('code' in c));
+  const extra = Uint8Array.of(1, 2, 3, 250);
+  const blobs = c.blobs.map((b) => ({ kind: b.kind, key: b.key, bytes: c.blob(b.kind, b.key) as Uint8Array }));
+  const w = writeContainer(c.text, [...blobs, { kind: 'later-kind', key: 'x-1', bytes: extra }]);
+  assert.ok(!('code' in w));
+  const file = joinBytes([...w]);
+  const other = server(defaultSettings('medium'), { 'm.kzip': file }, 0, undefined, false, new Map());
+  const [loaded] = await other.send({ type: 'load', file: { name: 'm.kzip' } });
+  assert.equal(loaded!.outcome, 'done', JSON.stringify(loaded!.detail));
+  const [again] = await other.send({ type: 'save', request: { name: 'n' } });
+  const c2 = readContainer(other.blobs.kept.get((again!.detail as { blob: string }).blob)!.bytes);
+  assert.ok(!('code' in c2));
+  assert.deepEqual(c2.blobs.filter((b) => b.kind === 'later-kind').map((b) => b.key), ['x-1']);
+  assert.deepEqual(c2.blob('later-kind', 'x-1'), extra);
+  // A known kind is never carried: the scene is this save's own, once.
+  assert.equal(c2.blobs.filter((b) => b.kind === 'scene').length, 1);
+  // A new tree drops what the file loaded held.
+  const [fresh] = await other.send({ type: 'new' });
+  assert.equal(fresh!.outcome, 'done');
+  const [third] = await other.send({ type: 'save', request: { name: 'o' } });
+  const c3 = readContainer(other.blobs.kept.get((third!.detail as { blob: string }).blob)!.bytes);
+  assert.ok(!('code' in c3));
+  assert.deepEqual(c3.blobs.filter((b) => b.kind === 'later-kind'), []);
+});
+
+test('save with meshes: a part with nothing kept (its run stopped before its mesh came) noted by its key',
+  async () => {
+    const { sv, lines } = await setUp(false, 30);
+    const r = sv.session.command('c', { type: 'edit', edits: [{ op: 'insert', text: lines }] });
+    assert.ok(!isRefused(r));
+    const fx = r.effects.find((e) => 'start' in e)! as Extract<typeof r.effects[number], { start: number }>;
+    sv.said.set(fx.start, []);
+    const host = sv.host(fx.start);
+    // (Stopped once the STL's file mesh is said: the cube's stand-in mesh, 30 ms later, never comes.)
+    const watched: WorkHost = { ...host, say: (ev) => {
+      host.say(ev);
+      if (ev.type === 'files') sv.pipeline.stop(fx.start);
+    } };
+    const end = await sv.pipeline.start(fx, watched);
+    assert.equal(end.outcome, 'cancelled');
+    assert.ok(!sv.said.get(fx.start)!.some((e) => e.type === 'mesh'));
+    sv.session.end(fx.start, end.outcome);
+    const [saved] = await sv.send({ type: 'save', request: { name: 'm', meshes: true } });
+    const d = saved!.detail as { blob: string; notes: string };
+    const notes = decodeBlob(sv.blobs.kept.get(d.notes)!.bytes) as { code: string; data: { key: string } }[];
+    const c = readContainer(sv.blobs.kept.get(d.blob)!.bytes);
+    assert.ok(!('code' in c));
+    // The STL's file mesh was drawn, so kept; the cube's part has nothing.
+    const parts = c.blobs.filter((b) => b.kind === 'part').map((b) => b.key);
+    const meshed = c.blobs.filter((b) => b.kind === 'mesh').map((b) => b.key.split('.')[0]!);
+    assert.equal(parts.length, 2);
+    assert.equal(meshed.length, 1);
+    assert.deepEqual(notes.map((n) => [n.code, n.data.key]), [['save.noMesh', parts.find((k) => !meshed.includes(k))]]);
+  });
+
+test('save: a line naming a node ends with its first tree path as a comment', async () => {
+  const { sv, lines } = await setUp();
+  const [run] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+  const evs = sv.said.get(run!.work)!;
+  const ran = evs.find((e) => e.type === 'ran')!;
+  const names = decodeBlob(sv.blobs.kept.get(ran.names as string)!.bytes) as [string, number, number][];
+  const [, offset] = names.find((n) => n[0] === 'a1')!;
+  // The cube's part, by its scene id: its number in a1 the id less a1's offset.
+  const parts = sceneOf(sv, evs).parts as { id: number; brep?: unknown }[];
+  const n = parts.find((p) => p.brep !== undefined)!.id - offset;
+  const [renamed] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: `rename a3 a1.${n} "box"\n` }] });
+  assert.equal(renamed!.outcome, 'done', JSON.stringify(renamed!.detail));
+  const [saved] = await sv.send({ type: 'save', request: { name: 'm' } });
+  const c = readContainer(sv.blobs.kept.get((saved!.detail as { blob: string }).blob)!.bytes);
+  assert.ok(!('code' in c));
+  const text = new TextDecoder().decode(c.text!);
+  assert.match(text, new RegExp(`^rename a3 a1\\.${n} "box" *# *\\S`, 'm'));
+  assert.doesNotMatch(text, /^import .*#/m);
+});
+
+test('a fresh run drops what was made; an ordinary empty run keeps it', async () => {
+  const { sv, lines } = await setUp();
+  await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+  assert.equal(sv.asked.length, 2);
+  // Every node removed, then undone: the fragments still held, no source asked again, every part held.
+  await sv.send({ type: 'edit', edits: [{ op: 'remove', ids: ['a1', 'a2'] }] });
+  const [undone] = await sv.send({ type: 'undo' });
+  assert.equal(undone!.outcome, 'done', JSON.stringify(undone!.detail));
+  assert.equal(sv.asked.length, 2);
+  assert.deepEqual(types(sv.said.get(undone!.work)!), ['ran', 'scene', 'done']);
+  // New, then the same lines again: made again, their sources asked again, meshed again.
+  const [fresh] = await sv.send({ type: 'new' });
+  assert.equal(fresh!.outcome, 'done');
+  const [made] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: lines }] });
+  assert.equal(made!.outcome, 'done', JSON.stringify(made!.detail));
+  assert.equal(sv.asked.length, 4);
+  const t = types(sv.said.get(made!.work)!);
+  assert.ok(t.includes('mesh') && t.includes('files'), t.join(' '));
+});
+
+test('an import whose source isn\'t found: its outcome failed, the rest run', async () => {
+  const { sv, lines, hs } = await setUp();
+  const missing = lines.replace(hs, 'ef'.repeat(32));
+  const [run] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: missing }] });
+  assert.equal(run!.outcome, 'done', JSON.stringify(run!.detail));
+  const ran = sv.said.get(run!.work)!.find((e) => e.type === 'ran')!;
+  const outcomes = decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as { operation: string;
+    status: string; problem?: { code: string } }[];
+  assert.deepEqual(outcomes.map((o) => [o.operation, o.status]), [['a1', 'failed'], ['a2', 'ran']]);
+});
+
+test('an import\'s resources: each asked of the host by its name and hash, beside the source it goes with',
+  async () => {
+    const { sv, lines, ht, sources } = await setUp();
+    const res = Uint8Array.of(7, 8, 9), hr = await hex(res);
+    sources.set(hr, res);
+    const withRes = lines.replace(`sha256=${ht}`, `sha256=${ht} resources=(("r.bin" ${hr}))`);
+    const [run] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: withRes }] });
+    assert.equal(run!.outcome, 'done', JSON.stringify(run!.detail));
+    const ran = sv.said.get(run!.work)!.find((e) => e.type === 'ran')!;
+    const outcomes = decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as { operation: string;
+      status: string }[];
+    assert.deepEqual(outcomes.map((o) => [o.operation, o.status]), [['a1', 'ran'], ['a2', 'ran']]);
+    const asks = sv.asked.map((a) => [a.name, a.sha256, a.beside?.name, a.beside?.sha256]);
+    assert.deepEqual(asks.filter((a) => a[0] === 'r.bin'), [['r.bin', hr, 't.stl', ht]]);
+  });
