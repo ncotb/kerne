@@ -190,6 +190,21 @@ Each ends with its tests passing, planted bugs caught and its notes updated.
 
 Steps 1 and 2 need nothing from the others and can start together; 3 and 4 follow 2; 5 follows 3; the viewer's steps follow 5.
 
+## Step 5 in detail
+
+**Built, in kerne-session** (its README, "The optree"): the optree, its file and `unsaved` in `Shared`; the commands `new`, `load`, `edit` (a list of `TreeEdit`, all or none, applied on every side by `applyEdits`) and `save`; undo and redo of edits; overrides and selection keyed by stable names (`a1.3/a1.57`, then a detail's path), gone with the operations deleted; overrides as the text's `appearance` records (`recordsOf`, `overridesOf`); the work kinds `run`, `load` and `save`; `WorkHost.source`, an import's source bytes by name, size and hash. The commands `open`, `detection` and `detect` and the work kinds `open` and `detect` stay until the viewer has moved off them (steps 7 to 9) and go in step 10, so the viewer and its checks keep working meanwhile; a source opened and an optree each take the other's place.
+
+**To build, in kerne-pipeline** (`createPipeline`, the worker pipeline, `client-events.ts`):
+
+- **`run`:** the optree in `host.shared.optree` run into the scene. The pipeline keeps a `Fragments`, a `PartStore` and an `Executor` between works. Imports are prepared first (`prepareImports`, their sources through `importSources` over the loaded file's kept sources and `host.source`), then the executor runs with `importRunner`. It says, in order: `ran` (each operation's outcome with its problem and diagnostics, and the names table, each operation's offset and limit, so a client can turn stable names into scene ids and back; in blobs where they grow with the tree), `scene`, a `mesh`, `held` or `files` event for each part meshed in this run, and `done`.
+- **Only what lacks a mesh is meshed.** The pipeline keeps each part's meshes, measures and facts by the part's content key and the meshing parameters, and gives them back to the parts of each new scene; a run after an edit that adds no geometry meshes nothing. The `scene` event's blob names, for each part, what it already has (its mesh, model, measures, file facts, found edges), so no per-part event is said again for a part that is as it was and a joining client still gets everything (the session drops its kept per-part events at each `scene`).
+- **A stretch that cannot keep a B-rep** copies the meshes its part has when it runs. To settle in this step: mesh that part before the stretch runs, or run the stretch again once the part is meshed.
+- **`load`:** the file's bytes through `host.read` (the packed file, or the text with its binary), `loadFile`, then `{ type: 'tree', text }` with the text as read (its `appearance` lines become the session's overrides), then as a run. A text that does not parse fails the work with the problems as its detail. `healRest` runs once for the parts a fragment lists as unhealed; the `mesh` work runs it too, which is the user's way to ask again.
+- **`save`:** `saveFile` on the optree with `recordsOf(host.shared.overrides)` as its records and each line's tree paths as its comment; the request says the form (packed, or the pair) and the name; the bytes go to `host.blobs` and are named in the end's detail as an export's are; `{ type: 'saved', file? }` is said once written. With it, what step 4 left: the scene at the bar as a blob, the slot meshes where the request asks, and the files a kept source names beside it.
+- **The worker pipeline** carries the optree to its worker as text.
+
+Then the server (`kerne-cli serve`): `checkLoad`, `WorkHost.source` over its roots and uploads, a way for a client to learn a server-side file's size and hash for an import line, and what it keeps for `Session.trees()`. That is step 6's, with `convert` and `run`.
+
 ## Not in this plan
 
 - A manipulator in the view for moving parts; dragging in the scene tree to reparent.
