@@ -2852,16 +2852,25 @@ struct EdgeMesh::Impl {
     return A;
   }
 
-  /** The pole (singularity) a chain's every point is at, or -1. */
+  /**
+   * The first pole (singularity) a chain's every point is within the part's tolerance of, or -1: not the pole each
+   * point is at by itself (poleAt's, the first within the tolerance of it), as the equator's points of an octant
+   * smaller than the tolerance are within it of both poles and its meridian's end of one alone. Pole-line points are
+   * at their pole already.
+   */
   int chainPole(int f, const Chain& ch) const {
-    int p = -1;
-    for (const BoundaryPoint& q : ch.pts) {
-      int a = q.kind == BoundaryPoint::poleLine ? -2 : poleAt(f, q.point);
-      if (a == -2) continue;
-      if (a < 0 || (p >= 0 && a != p)) return -1;
-      p = a;
+    const Face& F = faces[f];
+    for (size_t g = 0; g < F.sing.size(); g++) {
+      if (F.sing[g].kind == Singularity::normalVanishes) continue;
+      bool within = false, all = true;
+      for (const BoundaryPoint& q : ch.pts) {
+        if (q.kind == BoundaryPoint::poleLine) continue;
+        within = true;
+        if (norm(F.sing[g].point - q.point) > tol) { all = false; break; }
+      }
+      if (within && all) return static_cast<int>(g);
     }
-    return p;
+    return -1;
   }
 
   /**
