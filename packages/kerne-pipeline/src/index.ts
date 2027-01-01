@@ -14,6 +14,8 @@ export * from './hidden.ts';
 export * from './import-op.ts';
 export * from './mesh-lending.ts';
 export * from './model-load.ts';
+export * from './file-codes.ts';
+export * from './file.ts';
 export * from './open-error.ts';
 export * from './part-model.ts';
 export * from './part-store.ts';
