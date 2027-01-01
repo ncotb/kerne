@@ -115,7 +115,7 @@ Backlog, but the design leaves room: a `handle` record naming a node or face for
 7. **step-import reads AP242 edition 4 UUIDs;** 3MF's production UUIDs.
 8. **Handles.** Backlog.
 
-Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer steps.
+Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer steps; steps 5 and 7 before the optree plan's last step.
 
 ## Decisions for the user
 
@@ -123,4 +123,4 @@ Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer
 2. **Decided (the user, 2027-01-01): a fix is an edit of each consumer,** every line naming the lost entity rewritten in one edit. Not taken: a record at the producer (`was a1.57 a1.203`) that every consumer resolves through (one line per fix and the pairing kept for later reimports, but references indirect and chains to collapse).
 3. **Decided (the user, 2027-01-01): a tie matches nothing,** its candidates kept as suggestions, with an action the user invokes that takes the best candidate of every name still tied. Not taken: the best candidate always taken and flagged (the model keeps building, but a wrong guess acts until someone reads the list); unmatched with no such action.
 4. **Decided (the user, 2027-01-01): the text names a face or edge by the file's id, rewritten when the source changes,** so the text and the viewer show one number. Not taken: numbers of our own in the text mapped to the file's ids by the ledger (no rewriting, but two numbers for one face); our numbers shown by the viewer too, the file's in Details (the ids on screen no longer the file's); the new model's rows renumbered to the earlier ids (a part's bytes then depend on what was imported before, and every face of every changed part needs matching).
-5. How much of steps 5 to 7 is in this plan's first pass.
+5. **Decided (the user, 2027-01-01): steps 1 to 7 are all in the first pass,** faces and edges and the files' persistent ids included. Not taken: the repair tools for nodes first, faces and edges a later pass; the library only, repairs by editing the text.
