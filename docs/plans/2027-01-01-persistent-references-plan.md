@@ -117,7 +117,7 @@ Steps 1 to 4 belong with the optree plan's steps 5 and 6; step 6 with its viewer
 
 ## Decisions for the user
 
-1. Whether the text carries anchors, so a load without the binary goes through the matcher (this note's proposal), or such a load fails the imports whose numbers were carried.
+1. **Decided (the user, 2027-01-01): the text carries anchors,** so a load without the binary goes through the matcher. Not taken: the ledger only in the binary, such a load failing the imports whose numbers were carried (simpler and never ambiguous, but the text no complete copy of the file).
 2. A fix recorded at the producer (`was`), or as an edit of each consumer.
 3. A tie: unmatched with suggestions (proposed), or the best candidate taken and flagged.
 4. Faces and edges of a revised part: the new part's rows keep the file's ids and references go through the ledger, or the rows are renumbered to the earlier ids.
