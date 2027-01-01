@@ -1,28 +1,28 @@
-host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 0.9; speed 6046 on 1 thread, 73296 on 18
+host: Apple M5 Max, 18 cores (6 performance, 12 efficiency), 18 threads, 64 GiB; Darwin 27.2.0 arm64; Node 26.13.1; lowpowermode 0, on AC; load 4.7; speed 6067 on 1 thread, 75778 on 18
 runner: IDLE_MS=0, the watchdog off
 builds: tess-kerne native, kerne-smlib native, kerne-occt native, cad-geom native, cad-oracle native (RUN_AS unset, each its default)
-coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 mm, 0.2617993877991494 rad), ours's limit 120 s of CPU (480 s of wall the backstop), the references' 600 s of wall, slow over 120 s of CPU; healing on (cad-heal's default fixes); 3355 s, 2 processes x 1 workers per backend
+coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 mm, 0.2617993877991494 rad), ours's limit 120 s of CPU (480 s of wall the backstop), the references' 600 s of wall, slow over 120 s of CPU; healing on (cad-heal's default fixes); 3157 s, 2 processes x 1 workers per backend
 
 ## test_corpus/third_party.txt
 517 files (0 over 1000 MB skipped, 0 failed), 3258 B-rep parts, 85925 faces
   ours parts: ok 3115, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles failed 3 of 85925 (0.00%)
   OCCT parts: ok 3099, partial 16, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 171 of 85925 (0.20%)
-  SMLib parts: ok 3085, partial 28, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 81 of 85925 (0.09%)
+  SMLib parts: ok 3086, partial 27, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 141; faces without triangles 79 of 85925 (0.09%)
   ours: faces beyond repair (input, apart from our failures): 0 of 85925 (0.00%); by cause and surface: none
   ours: faces kept with defects (meshed, counted as meshed): 83 of 85925 (0.10%); by defect: turned 41, past d 52, capped 1
   ours meshes 85922 faces, 1 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
   faces without our triangles by class: failure 3
   the matrix, faces (rows ours, columns OCCT and SMLib):
      both mesh  OCCT fails SMLib fails   both fail       all  ours
-         85677         167          77           1     85922  ours meshes
+         85679         167          75           1     85922  ours meshes
              0           0           0           2         2  invalidModel: edgeNotSampled
              0           0           0           1         1  unsupported: noLoopsNoExtent
   every face accounted for: yes (85925 in the matrix of 85925)
   our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, unsupported: noLoopsNoExtent (plane) 1
-  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 7 of 85925 (0.01%), in 4 parts; by criterion past the target: crit-folds error 5, crit-area error 2; parts ours meshed without records to triage 0; triage's time on the check's thread 0.1 s
+  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 5 of 85925 (0.01%), in 3 parts; by criterion past the target: crit-folds error 5; parts ours meshed without records to triage 0; triage's time on the check's thread 0.1 s
   our CPU time on the parts it meshes: up to 1 s 2947, up to 10 s 150, up to 60 s 20, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
   our wall time on them: up to 1 s 2947, up to 10 s 150, up to 60 s 20, up to 120 s 0, over 120 s 0
-  our CPU time on them summed: 1250 s
+  our CPU time on them summed: 1248 s
   ours: faces it says are bounded by holes only (kerne.holesOnly): 13 in 9 parts, 13 of them meshed
   our warnings: 44 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 24 triangles, 24 of them slivers in a pole's fan; by why: a normal against the facet 24"); 28 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 16 x warning kerne.unsplit ("5 faces still wanting their edges split when the rounds ran out"); 4 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172")
 
@@ -40,9 +40,7 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
   gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
 
-### Faces ours meshes that the fallback is asked for (7): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
-  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (plane): crit-area:error:15299.02630833074:20976.735140461533
-  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (plane): crit-area:error:15299.02630833074:20976.735140461682
+### Faces ours meshes that the fallback is asked for (5): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #20019 (bspline): crit-folds:error:1:
   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #19995 (bspline): crit-folds:error:1:
   nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #5349 (torus): crit-folds:error:5:
@@ -79,9 +77,9 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   every face accounted for: yes (219851 in the matrix of 219851)
   our failures by cause and surface: none
   ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 26 of 219851 (0.01%), in 18 parts; by criterion past the target: crit-folds error 26, crit-turned warn 1, crit-area warn 1; parts ours meshed without records to triage 0; triage's time on the check's thread 0.3 s
-  our CPU time on the parts it meshes: up to 1 s 3044, up to 10 s 330, up to 60 s 21, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
-  our wall time on them: up to 1 s 3044, up to 10 s 330, up to 60 s 21, up to 120 s 0, over 120 s 0
-  our CPU time on them summed: 1690 s
+  our CPU time on the parts it meshes: up to 1 s 3040, up to 10 s 335, up to 60 s 20, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 3040, up to 10 s 335, up to 60 s 20, up to 120 s 0, over 120 s 0
+  our CPU time on them summed: 1691 s
   ours: faces it says are bounded by holes only (kerne.holesOnly): 26 in 9 parts, 26 of them meshed
   our warnings: 167 x warning kerne.refused ("10 faces meshed with triangles their criteria still refuse: 100 triangles, 0 of them slivers in a pole's fan; by why: normals apart 100"); 46 x warning kerne.unsplit ("3 faces still wanting their edges split when the rounds ran out"); 24 x warning mesh.keptDefects ("faces kept with defects: 1 (#216089 (2980 triangles turned, past the limits))"); 18 x warning kerne.fanned ("1 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #216058"); 3 x warning kerne.splitsDropped ("1 faces with split requests dropped (no edge's, crease's or ring's segment): #298974 (1)"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
 
@@ -153,21 +151,21 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
 546 files (0 over 1000 MB skipped, 0 failed), 6666 B-rep parts, 305776 faces
   ours parts: ok 6510, partial 2, no triangles 0, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles failed 3 of 305776 (0.00%)
   OCCT parts: ok 6464, partial 46, no triangles 2, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 234 of 305776 (0.08%)
-  SMLib parts: ok 6445, partial 63, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 141 of 305776 (0.05%)
+  SMLib parts: ok 6446, partial 62, no triangles 4, error 0, over 120 s CPU 0, timeout 0, crash 0, no faces 154; faces without triangles 139 of 305776 (0.05%)
   ours: faces beyond repair (input, apart from our failures): 0 of 305776 (0.00%); by cause and surface: none
   ours: faces kept with defects (meshed, counted as meshed): 123 of 305776 (0.04%); by defect: turned 71, past d 63, capped 1
   ours meshes 305773 faces, 2 of them where OCCT and SMLib both fail; faces in our results the models don't have: 0
   faces without our triangles by class: failure 3
   the matrix, faces (rows ours, columns OCCT and SMLib):
      both mesh  OCCT fails SMLib fails   both fail       all  ours
-        305406         229         136           2    305773  ours meshes
+        305408         229         134           2    305773  ours meshes
              0           0           0           2         2  invalidModel: edgeNotSampled
              0           0           0           1         1  unsupported: noLoopsNoExtent
   every face accounted for: yes (305776 in the matrix of 305776)
   our failures by cause and surface: invalidModel: edgeNotSampled (plane) 2, unsupported: noLoopsNoExtent (plane) 1
-  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 33 of 305776 (0.01%), in 22 parts; by criterion past the target: crit-folds error 31, crit-area error 2, crit-turned warn 1, crit-area warn 1; parts ours meshed without records to triage 0; triage's time on the check's thread 0.4 s
-  our CPU time on the parts it meshes: up to 1 s 5991, up to 10 s 480, up to 60 s 41, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
-  our wall time on them: up to 1 s 5991, up to 10 s 480, up to 60 s 41, up to 120 s 0, over 120 s 0
+  ours: faces it meshes that the fallback is asked for (rendering, triaged as FallbackTessellator triages it): 31 of 305776 (0.01%), in 21 parts; by criterion past the target: crit-folds error 31, crit-turned warn 1, crit-area warn 1; parts ours meshed without records to triage 0; triage's time on the check's thread 0.4 s
+  our CPU time on the parts it meshes: up to 1 s 5987, up to 10 s 485, up to 60 s 40, up to 120 s 0, over 120 s 0, untimed 0; 0 slower than 120 s, listed below, not failures
+  our wall time on them: up to 1 s 5987, up to 10 s 485, up to 60 s 40, up to 120 s 0, over 120 s 0
   our CPU time on them summed: 2940 s
   ours: faces it says are bounded by holes only (kerne.holesOnly): 39 in 18 parts, 39 of them meshed
   our warnings: 211 x warning kerne.refused ("1 faces meshed with triangles their criteria still refuse: 24 triangles, 24 of them slivers in a pole's fan; by why: a normal against the facet 24"); 62 x warning kerne.unsplit ("5 faces still wanting their edges split when the rounds ran out"); 52 x warning mesh.keptDefects ("faces kept with defects: 1 (#18168 (1 triangles turned))"); 22 x warning kerne.fanned ("2 faces smaller than the part's tolerance fanned from their boundary's samples, not meshed, their triangles not judged (fanUnderTolerance): #309, #318"); 3 x warning kerne.againstSense ("1 faces with a loop against the face's sense (a seam use's side, or a jump along a pole line, by the face's sense contradicts its loop: cad-geom's loopSense), meshed as the face's sense has it: faces 2028"); 3 x warning kerne.splitsDropped ("1 faces with split requests dropped (no edge's, crease's or ring's segment): #298974 (1)"); 2 x warning kerne.tangles ("2 tangles of edges whose curve crosses itself beyond its tolerance stepped over (its samples between the crossings dropped, every face using it the same; stepOverTangles: false to keep them): edge #18019 over t 4.998427131743609 to 5.012211728098729 (faces #18023), the mesh up to 0.005276351945968277 mm from the curve; edge #23839 over t 4.998447719486023 to 5.012035711051983 (faces #23843), the mesh up to 0.005209043505332547 mm from the curve"); 2 x warning kerne.curvesLeftOut ("4 wireframe curves left out, or a composite's segments (unbounded, or not made): #41, #42, #20, #43"); 1 x warning kerne.curled ("2 faces overlapping themselves, a loop crossing itself in 3D past the part's tolerance, meshed as its two loops, the curl covered twice (meshCurls): #10152, #10172"); 1 x warning kerne.stripped ("1 faces narrower than the part's tolerance zipped between two sides of their boundary, not meshed, their triangles not judged (fanUnderTolerance): #216030 (0.0039 mm wide)")
@@ -186,7 +184,7 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   gkv311-opencascade-dataset/step/bug31292.stp #62 face #65 (plane): invalidModel: edgeNotSampled (invalidModel: an edge not sampled (its curve not made or not bounded)); both fail; failure
   gkv311-opencascade-dataset/step/bug33665.step #10 face #17 (plane): unsupported: noLoopsNoExtent (unsupported: no edge loops, and its surface's natural extent doesn't close (a whole plane, cylinder or cone)); both fail; failure
 
-### Faces ours meshes that the fallback is asked for (33): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
+### Faces ours meshes that the fallback is asked for (31): each criterion past the target (criterion:class:value:limit); a defect ours kept it with
   ../demos/ftc-23511-decode.stpZ #153945 face #817810 (bspline): crit-folds:error:548:
   ../demos/ftc-23511-decode.stpZ #153955 face #818590 (bspline): crit-folds:error:251:
   ../demos/ftc-23511-decode.stpZ #153955 face #818594 (bspline): crit-folds:error:245:
@@ -213,8 +211,6 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   ../demos/so101-arm.stpZ #1734 face #156589 (sphere): crit-folds:error:6:
   ../demos/so101-arm.stpZ #1734 face #156593 (sphere): crit-folds:error:6:
   ../demos/so101-arm.stpZ #1734 face #156594 (sphere): crit-folds:error:6:
-  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3141 (plane): crit-area:error:15299.02630833074:20976.735140461533
-  gkv311-opencascade-dataset/step/ec_exhaust-A.stp #3049 face #3504 (plane): crit-area:error:15299.02630833074:20976.735140461682
   gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp #10 face #20019 (bspline): crit-folds:error:1:
   gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp #10 face #19995 (bspline): crit-folds:error:1:
   nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp #13541 face #5349 (torus): crit-folds:error:5:
@@ -263,4 +259,5 @@ coverage: tess-kerne against OCCT (native route) and SMLib, medium profile (0.1 
   gkv311-opencascade-dataset/step/trj5_k1-ec-214.stp #10 face #3638 (sphere): meshed, fallback not asked
 
 failures: 3 rows in corpus_checks/coverage_heal_failures.tsv, of 3 faces failed and 0 beyond repair; by cause, class and references they agree with the tallies: yes
-ASKED: 33 rows written to corpus_checks/coverage_heal_asked.tsv
+ASKED: 31 rows written to corpus_checks/coverage_heal_asked.tsv
+KEPT: 123 rows written to corpus_checks/coverage_heal_kept.tsv
