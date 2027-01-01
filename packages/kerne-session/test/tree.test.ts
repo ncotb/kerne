@@ -52,6 +52,11 @@ test('insert: fresh ids, names between the nodes kept, above the bar by default;
     + 'rename a2 a1.4 "arm"\ngroup g4 "G"\n  remove a5 a1.6\nend\n');
   assert.equal(text(replica.shared), text(s));
   assert.equal(s.unsaved, true);
+  // The bar inside a group: above it there.
+  edit({ op: 'bar', at: { parent: 'g4', index: 1 } });
+  edit({ op: 'insert', text: 'remove q a1.8' });
+  assert.equal(text(s), 'kerne 1 next=7\nimport a1 "b.step" size=3 sha256=ab\nremove a3 a1.5\n'
+    + 'rename a2 a1.4 "arm"\ngroup g4 "G"\n  remove a5 a1.6\n  remove a6 a1.8\n  rollback\nend\n');
 });
 
 test('edits are all made or none; refusals say which and why', () => {
@@ -72,6 +77,10 @@ test('edits are all made or none; refusals say which and why', () => {
     return x.data.why;
   };
   assert.equal(why({ op: 'insert', text: 'rollback' }), 'notNodes');
+  assert.equal(why({ op: 'insert', text: 'group g "G"\n  rollback\nend' }), 'notNodes');
+  const second = refused({ type: 'edit', edits: [{ op: 'bar' }, { op: 'insert', text: '' }] });
+  assert.ok(isRefusal(second, 'session.edit'));
+  assert.deepEqual(second.data, { index: 1, why: 'empty' });
   assert.equal(why({ op: 'insert', text: 'appearance a1.1 hidden' }), 'notNodes');
   assert.equal(why({ op: 'insert', text: '# nothing\n' }), 'empty');
   assert.equal(why({ op: 'insert', text: 'rename a "unterminated' }), 'optree');
@@ -123,12 +132,14 @@ test('undo and redo of edits, whoever made them; overrides go with the operation
   edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab\ninstantiate b a.2\ninstantiate c a.2' });
   const three = text(s);
   send({ type: 'appearance', changes: [['a1.5', { hidden: true }], ['a2.1/a1.7', { alpha: 0.5 }],
-    ['a3.1/a1.7/faces/face#2', { hidden: true }], ['a1.9/a2.1', { reveal: true }]] });
+    ['a3.1/a1.7/faces/face#2', { hidden: true }], ['a1.9/a2.1', { reveal: true }],
+    ['a1.9/x/a2.1', { hidden: true }]] });
   send({ type: 'select', mode: 'set', paths: ['a2.1', 'a1.5', 'a3.1/a1.7'] });
   assert.deepEqual(session.shared.stacks.undo, 'appearance');
   edit({ op: 'remove', ids: ['a2'] });
   assert.equal(text(s), 'kerne 1 next=4\nimport a1 "b.step" size=3 sha256=ab\ninstantiate a3 a1.2\n');
-  assert.deepEqual([...s.overrides.keys()], ['a1.5', 'a3.1/a1.7/faces/face#2']);
+  // (Only a key's leading stable names name what operations made: `a2.1` after `x` is a detail's text.)
+  assert.deepEqual([...s.overrides.keys()], ['a1.5', 'a3.1/a1.7/faces/face#2', 'a1.9/x/a2.1']);
   assert.deepEqual([...s.selection], ['a1.5', 'a3.1/a1.7']);
   assert.equal(s.stacks.undo, 'tree');
   const back = send({ type: 'undo' });
@@ -136,12 +147,12 @@ test('undo and redo of edits, whoever made them; overrides go with the operation
   assert.equal(back.events[1]!.undone, 'undo');
   assert.equal(text(s), three);
   assert.deepEqual(Object.fromEntries(s.overrides), { 'a1.5': { hidden: true }, 'a2.1/a1.7': { alpha: 0.5 },
-    'a3.1/a1.7/faces/face#2': { hidden: true }, 'a1.9/a2.1': { reveal: true } });
+    'a3.1/a1.7/faces/face#2': { hidden: true }, 'a1.9/a2.1': { reveal: true }, 'a1.9/x/a2.1': { hidden: true } });
   // (The selection is not undone.)
   assert.deepEqual([...s.selection], ['a1.5', 'a3.1/a1.7']);
   assert.deepEqual({ undo: s.stacks.undo, redo: s.stacks.redo }, { undo: 'appearance', redo: 'tree' });
   send({ type: 'redo' });
-  assert.deepEqual([...s.overrides.keys()], ['a1.5', 'a3.1/a1.7/faces/face#2']);
+  assert.deepEqual([...s.overrides.keys()], ['a1.5', 'a3.1/a1.7/faces/face#2', 'a1.9/x/a2.1']);
   assert.equal(text(replica.shared), text(s));
   assert.deepEqual([...replica.shared.overrides], [...s.overrides]);
   // The trees the session can still come to: what a host keeps sources for.
@@ -177,6 +188,15 @@ test('new and load: everything replaced, the stacks emptied, the file read by th
     'a4.2/a4.7/faces/face#3': { transparent: true, alpha: 0.25, reveal: false } });
   assert.equal(s.unsaved, false);
   assert.deepEqual(s.file, { path: 'm.kzip' });
+  // Said again (with an override set meanwhile): the file's, as saved, in place of all of it.
+  send({ type: 'appearance', changes: [['a4.9', { hidden: true }]] });
+  send({ type: 'select', mode: 'set', paths: ['a4.9'] });
+  assert.equal(s.unsaved, true);
+  say({ type: 'tree', text: 'kerne 1 next=9\nimport a4 "b.step" size=3 sha256=ab\nrollback\n'
+    + 'appearance a4.5 hidden\nappearance (a4.2 a4.7) transparent at="faces/face#3" alpha=0.25 reveal=no\n' });
+  assert.deepEqual([...s.overrides.keys()], ['a4.5', 'a4.2/a4.7/faces/face#3']);
+  assert.equal(s.selection.size, 0);
+  assert.equal(s.unsaved, false);
   say({ type: 'ran', outcomes: 'h1' });
   say({ type: 'scene', scene: 'h2' });
   end();
@@ -209,7 +229,8 @@ test('save: alone, not stopped; unsaved follows what changed, and a save that fa
   send({ type: 'save', request: { as: 'm.kzip' } });
   assert.equal(s.unsaved, false);
   for (const cmd of [{ type: 'edit', edits: [{ op: 'insert', text: 'component b "d"' }] }, { type: 'new' },
-    { type: 'load', file: 'f' }, { type: 'open', source: 'f' }, { type: 'undo' }] as Command[]) {
+    { type: 'load', file: 'f' }, { type: 'open', source: 'f' }, { type: 'undo' }, { type: 'mesh' },
+    { type: 'settings', changes: { p: 1 }, mesh: true }] as Command[]) {
     const r = refused(cmd);
     assert.ok(isRefusal(r, 'session.busy'), cmd.type);
     assert.equal(r.data.work, 'save');
@@ -231,6 +252,11 @@ test('save: alone, not stopped; unsaved follows what changed, and a save that fa
   send({ type: 'save', request: {} });
   end('failed');
   assert.equal(s.unsaved, true);
+  // An undo of an edit that starts no run is still an edit: not during a save.
+  edit({ op: 'group', ids: ['a1'], name: 'G' });
+  send({ type: 'save', request: {} });
+  assert.ok(isRefusal(refused({ type: 'undo' }), 'session.busy'));
+  end();
   // A client joining during a save with something changed holds the same.
   send({ type: 'save', request: {} });
   send({ type: 'appearance', changes: [['a1.1', null]] });
@@ -250,6 +276,12 @@ test('a source opened and an optree: each takes the other\'s place', () => {
   // An optree with something in it is open: meshed again, or run where no scene has come.
   assert.deepEqual(starts(send({ type: 'mesh' })), ['start run']);
   end();
+  send({ type: 'settings', changes: { p: 1 }, mesh: true });
+  end();
+  assert.deepEqual(starts(send({ type: 'undo' })), ['start run']);
+  end();
+  send({ type: 'redo' });
+  end();
   const o = send({ type: 'open', source: 'f.step' });
   assert.deepEqual(types(o), ['opened', 'began']);
   assert.equal(text(s), 'kerne 1 next=1\n');
@@ -265,6 +297,32 @@ test('a source opened and an optree: each takes the other\'s place', () => {
   assert.equal(s.overrides.size, 0);
   assert.equal(s.stacks.undo, null);
   edit({ op: 'insert', text: 'component a "c"' });
+});
+
+test('the digest tells states apart by the file, what is unsaved, and what the run said', () => {
+  const state = (f: (t: ReturnType<typeof one>) => void) => {
+    const t = one();
+    t.edit({ op: 'insert', text: 'component a "c"' });
+    f(t);
+    t.end();
+    return digest(t.s);
+  };
+  const plain = state(() => {});
+  assert.equal(state(() => {}), plain);
+  assert.notEqual(state((t) => t.say({ type: 'ran', n: 1 })), plain);
+  assert.notEqual(state((t) => t.say({ type: 'saved', file: 'f' })), plain);
+  // (A save that fails leaves the state unsaved, and nothing else differs.)
+  const saved = (outcome: 'done' | 'failed') => {
+    const t = one();
+    t.send({ type: 'load', file: 'f' });
+    t.say({ type: 'tree', text: 'kerne 1 next=2\ncomponent a1 "c"\n' });
+    t.end();
+    t.send({ type: 'save', request: {} });
+    t.end(outcome);
+    return t.s;
+  };
+  assert.deepEqual([saved('done').unsaved, saved('failed').unsaved], [false, true]);
+  assert.notEqual(digest(saved('done')), digest(saved('failed')));
 });
 
 test('the scene\'s digest follows the tree, not the file or what is unsaved', () => {
@@ -321,7 +379,7 @@ test('overrides as records: lines written by hand, and back', () => {
     ['a2.1/a1.7', { hidden: false }],
     // Not written: no stable name first; a slot that is no key, is `at`, or holds what no line writes.
     ['top/part', { hidden: true }],
-    ['a3.1', { 'bad key': 1, at: 2, none: null, deep: { x: 1 }, kept: 1 }],
+    ['a3.1', { 'bad key': 1, at: 2, none: null, deep: { x: 1 }, kept: 1, nan: NaN, mixed: [1, [null]] }],
   ];
   const lines = printOptree({ version: 1, nextId: 1, nodes: [], records: recordsOf(overrides) });
   assert.equal(lines, 'kerne 1 next=1\n'

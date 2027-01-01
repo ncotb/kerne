@@ -277,7 +277,6 @@ export class Session {
         this.preempt(cmd.type, by, out);
         // (An optree the source takes the place of doesn't come back: no undo reaches past it.)
         const tree = s.source === undefined && (s.optree.nodes.length > 0 || s.file !== undefined);
-        if (tree) this.forget();
         if (!tree && this.undoOpen && (s.source !== undefined || this.undoFirstOpen)) {
           this.push({ kind: 'open', after: cmd.source, before: s.source === undefined ? undefined
             : { source: s.source, overrides: [...s.overrides], selection: [...s.selection] } });

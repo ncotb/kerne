@@ -8,7 +8,7 @@
 // that is true is written as its name alone, false as `name=no`, a number as it is, a string quoted, a list of
 // those as a list. A slot holding anything else, or named by what is no key of the language, is not written.
 
-import { isKey, list, num, numberOf, printRef, refOf, str, word, type Statement, type Value }
+import { isKey, list, num, numberOf, refOf, str, word, type Statement, type Value }
   from '@ncotb/kerne-optree';
 import type { Json, Override, OverrideChange } from './types.ts';
 
@@ -22,9 +22,8 @@ function split(key: string): { names: string[]; detail: string } {
   while (from < key.length) {
     let to = key.indexOf('/', from);
     if (to < 0) to = key.length;
-    const name = key.slice(from, to), ref = refOf(name);
-    // (Only a name in the form it is printed in: the key must read back the same.)
-    if (!ref || printRef(ref) !== name) break;
+    const name = key.slice(from, to);
+    if (!refOf(name)) break;
     names.push(name);
     from = to + 1;
   }
