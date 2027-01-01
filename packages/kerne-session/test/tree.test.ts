@@ -165,6 +165,114 @@ test('undo and redo of edits, whoever made them; overrides go with the operation
   assert.ok(isRefusal(refused({ type: 'undo' }), 'session.nothingToUndo'));
 });
 
+test('refer: operations, overrides and selection pointed at another name; undone and redone whole', () => {
+  const { edit, send, refused, end, s, replica } = one();
+  edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab\nrename b a.4 "arm"\nmove c (a.4 a.40) a.4' });
+  end();
+  const red: Override = { color: '#f00' }, hid: Override = { hidden: true, alpha: 0.5 };
+  send({ type: 'appearance', changes: [['a1.4', red], ['a1.3/a1.4/faces/face#2', hid], ['a1.9', { alpha: 1 }],
+    ['a1.40', { hidden: true }], ['a1.44', red]] });
+  send({ type: 'select', mode: 'set', paths: ['a1.3/a1.4', 'a1.44'] });
+  const before = text(s), had = [...s.overrides];
+  // a1.4 becomes a1.9: every whole name in the operations (not a1.40), every name of a key (not a1.44 or a1.40).
+  // The override already at a1.9 stays, and takes the colour it lacks.
+  const r = edit({ op: 'refer', from: 'a1.4', to: 'a1.9' });
+  assert.deepEqual(types(r), ['edited', 'began']);
+  assert.equal(text(s), 'kerne 1 next=4\nimport a1 "b.step" size=3 sha256=ab\nrename a2 a1.9 "arm"\n'
+    + 'move a3 (a1.9 a1.40) a1.9\n');
+  const want = new Map<string, Override>([['a1.9', { color: '#f00', alpha: 1 }],
+    ['a1.3/a1.9/faces/face#2', hid], ['a1.40', { hidden: true }], ['a1.44', red]]);
+  assert.deepEqual(new Map(s.overrides), want);
+  assert.deepEqual([...s.selection].sort(), ['a1.3/a1.9', 'a1.44']);
+  assert.deepEqual(new Map(replica.shared.overrides), want);
+  assert.deepEqual([...replica.shared.selection].sort(), ['a1.3/a1.9', 'a1.44']);
+  assert.equal(digest(replica.shared), digest(s));
+  // Undone: the tree and every override as they were (the selection is not undone). Redone: as the edit left them.
+  end();
+  send({ type: 'undo' });
+  assert.equal(text(s), before);
+  assert.deepEqual(new Map(s.overrides), new Map(had));
+  assert.deepEqual(new Map(replica.shared.overrides), new Map(had));
+  end();
+  send({ type: 'redo' });
+  assert.deepEqual(new Map(s.overrides), want);
+  assert.deepEqual(new Map(replica.shared.overrides), want);
+  assert.equal(digest(replica.shared), digest(s));
+  end();
+  // Not names, or the order broken: refused with the optree's problem.
+  const why = (e: TreeEdit) => {
+    const x = refused({ type: 'edit', edits: [e] });
+    assert.ok(isRefusal(x, 'session.edit'));
+    return [x.data.why, (x.data.problem as { code?: string } | undefined)?.code];
+  };
+  assert.deepEqual(why({ op: 'refer', from: 'a1', to: 'a1.2' }), ['optree', 'optree.notName']);
+  assert.deepEqual(why({ op: 'refer', from: 'a1.9', to: 'a3.1' }), ['optree', 'optree.needs']);
+});
+
+test('refer with no operation naming it still rewrites keys; keys moving into each other; nothing to do', () => {
+  const { edit, send, end, session, s } = one();
+  edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab' });
+  end();
+  send({ type: 'appearance', changes: [['a1.5', { color: '#00f' }], ['a1.6', { alpha: 0.2 }],
+    ['a1.7', { alpha: 0.9, hidden: true }], ['a1.2/', { alpha: 0.1 }]] });
+  const seq = session.seq;
+  // Nothing names a1.8 anywhere: nothing is sent, and a key of any form that nothing rewrites stays as written.
+  assert.deepEqual(edit({ op: 'refer', from: 'a1.8', to: 'a1.2' }).events, []);
+  assert.equal(session.seq, seq);
+  send({ type: 'appearance', changes: [['a1.2/', null]] });
+  // The tree does not change and the run is the same: the event, and no work.
+  const r = edit({ op: 'refer', from: 'a1.5', to: 'a1.8' });
+  assert.deepEqual(types(r), ['edited']);
+  assert.deepEqual(r.effects, []);
+  assert.deepEqual([...s.overrides.keys()].sort(), ['a1.6', 'a1.7', 'a1.8']);
+  // Two keys moving onto one that is moving away: the first by key first, the one leaving not counted as there.
+  edit({ op: 'refer', from: 'a1.6', to: 'a1.1' }, { op: 'refer', from: 'a1.7', to: 'a1.1' },
+    { op: 'refer', from: 'a1.8', to: 'a1.6' });
+  assert.deepEqual(new Map(s.overrides), new Map<string, Override>([['a1.1', { alpha: 0.2, hidden: true }],
+    ['a1.6', { color: '#00f' }]]));
+  // Only the selection names it: still an edit.
+  send({ type: 'select', mode: 'set', paths: ['a1.30'] });
+  assert.deepEqual(types(edit({ op: 'refer', from: 'a1.30', to: 'a1.31' })), ['edited']);
+  assert.deepEqual([...s.selection], ['a1.31']);
+});
+
+test('detail: a part\'s detail pointed at another, in keys ending in the part; overrides of operations deleted', () => {
+  const { edit, send, refused, end, s } = one();
+  edit({ op: 'insert', text: 'import a "b.step" size=3 sha256=ab\nimport b "c.step" size=3 sha256=cd' });
+  end();
+  const o: Override = { color: '#0f0' };
+  send({ type: 'appearance', changes: [['a1.3/a1.4/faces/face#12', o], ['a1.4/faces/face#12', o],
+    ['a1.4/a1.5/faces/face#12', o], ['a1.4/faces/face#120', o], ['a1.4/faces/face#12/x', o], ['a1.4', o]] });
+  send({ type: 'select', mode: 'set', paths: ['a1.4/faces/face#12', 'a1.4'] });
+  edit({ op: 'detail', part: 'a1.4', from: 'faces/face#12', to: 'faces/face#340' });
+  assert.deepEqual([...s.overrides.keys()].sort(), ['a1.3/a1.4/faces/face#340', 'a1.4', 'a1.4/a1.5/faces/face#12',
+    'a1.4/faces/face#12/x', 'a1.4/faces/face#120', 'a1.4/faces/face#340']);
+  assert.deepEqual([...s.selection].sort(), ['a1.4', 'a1.4/faces/face#340']);
+  const why = (e: TreeEdit) => {
+    const x = refused({ type: 'edit', edits: [e] });
+    assert.ok(isRefusal(x, 'session.edit'));
+    return x.data.why;
+  };
+  assert.equal(why({ op: 'detail', part: 'a1', from: 'faces/face#1', to: 'faces/face#2' }), 'notDetail');
+  assert.equal(why({ op: 'detail', part: 'a1.4', from: '', to: 'faces/face#2' }), 'notDetail');
+  assert.equal(why({ op: 'detail', part: 'a1.4', from: 'faces/face#1', to: 'a1.5/faces' }), 'notDetail');
+  assert.equal(why({ op: 'detail', part: 'a1.4', from: 'faces/face#1', to: '' }), 'notDetail');
+  // A key pointed at an operation that the same edits delete goes with it, and undo brings the first key back.
+  send({ type: 'appearance', changes: [['a1.8', { hidden: true }]] });
+  const had = new Map(s.overrides);
+  edit({ op: 'refer', from: 'a1.8', to: 'a2.8' }, { op: 'remove', ids: ['a2'] });
+  assert.equal(s.overrides.has('a2.8'), false);
+  assert.equal(s.overrides.has('a1.8'), false);
+  end();
+  send({ type: 'undo' });
+  assert.deepEqual(new Map(s.overrides), had);
+  end();
+  send({ type: 'redo' });
+  assert.equal(s.overrides.has('a2.8'), false);
+  assert.equal(s.overrides.has('a1.8'), false);
+  assert.equal(s.overrides.size, had.size - 1);
+});
+
 test('new and load: everything replaced, the stacks emptied, the file read by the work', () => {
   const refuse = (file: unknown) => (file === 'bad' ? { code: 'host.no', data: null, message: 'no' } : undefined);
   const { edit, send, s, say, end, refused, replica } = one({ checkLoad: refuse });
@@ -355,19 +463,25 @@ test('commands as they come: edits checked field by field', () => {
   assert.deepEqual(parseCommand({ type: 'edit', edits: [{ op: 'insert', text: 't', at: { index: 2, parent: 'g1',
     junk: 1 }, junk: 2 }] }), { type: 'edit', edits: [{ op: 'insert', text: 't', at: { index: 2, parent: 'g1' } }] });
   assert.equal(edits({ op: 'bar' }, { op: 'insert' }), 'edits[1]');
+  assert.deepEqual(parseCommand({ type: 'edit', edits: [{ op: 'refer', from: 'a', to: 'b', junk: 1 },
+    { op: 'detail', part: 'p', from: 'a', to: 'b', junk: 1 }] }), { type: 'edit', edits: [
+    { op: 'refer', from: 'a', to: 'b' }, { op: 'detail', part: 'p', from: 'a', to: 'b' }] });
   for (const bad of [null, [], { op: 'nope' }, { op: 'insert', text: 1 }, { op: 'insert', text: '', at: 3 },
     { op: 'insert', text: '', at: { index: -1 } }, { op: 'insert', text: '', at: { index: 1.5 } },
     { op: 'insert', text: '', at: { index: 0, parent: 1 } }, { op: 'remove', ids: 'a1' }, { op: 'remove', ids: [1] },
     { op: 'move', id: 'a1' }, { op: 'move', id: 1, at: { index: 0 } }, { op: 'change' },
     { op: 'suppress', ids: ['a'] }, { op: 'suppress', ids: ['a'], suppressed: 1 }, { op: 'group', ids: ['a'] },
     { op: 'group', ids: 'a', name: 'n' }, { op: 'ungroup' }, { op: 'rename', id: 'g1' },
-    { op: 'rename', name: 'n' }, { op: 'bar', at: { index: '0' } }]) {
+    { op: 'rename', name: 'n' }, { op: 'bar', at: { index: '0' } }, { op: 'refer', from: 'a1.1' },
+    { op: 'refer', from: 1, to: 'a1.1' }, { op: 'detail', part: 'a1.1', from: 'f' },
+    { op: 'detail', part: 'a1.1', to: 'f' }, { op: 'detail', from: 'f', to: 'g' }]) {
     assert.equal(edits(bad), 'edits[0]', JSON.stringify(bad));
   }
   for (const good of [{ op: 'remove', ids: [] }, { op: 'move', id: 'a1', at: { index: 0 } },
     { op: 'change', text: 'x' }, { op: 'suppress', ids: ['a'], suppressed: false },
     { op: 'group', ids: ['a'], name: '' }, { op: 'ungroup', id: 'g1' }, { op: 'rename', id: 'g1', name: 'n' },
-    { op: 'bar', at: { index: 0 } }]) {
+    { op: 'bar', at: { index: 0 } }, { op: 'refer', from: 'a1.1', to: 'a1.2' },
+    { op: 'detail', part: 'a1.1', from: 'f', to: 'g' }]) {
     assert.deepEqual(parseCommand({ type: 'edit', edits: [good] }), { type: 'edit', edits: [good] });
   }
 });

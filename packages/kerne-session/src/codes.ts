@@ -21,9 +21,11 @@ export interface RefusalData {
   /**
    * An edit of the optree can't be made: `index`, which of the command's; `why`, the optree's own refusal or reading
    * of its text (`problem`: kerne-optree's, with its code and data), or text that holds the rollback bar or a record
-   * (`notNodes`), no node (`empty`), or not exactly one operation where one is to be changed (`notOperation`).
+   * (`notNodes`), no node (`empty`), not exactly one operation where one is to be changed (`notOperation`), or a
+   * detail's edit whose part is no stable name or whose details are empty or start with one (`notDetail`).
    */
-  'session.edit': { index: number; why: 'optree' | 'notNodes' | 'empty' | 'notOperation'; problem?: Json };
+  'session.edit': { index: number; why: 'optree' | 'notNodes' | 'empty' | 'notOperation' | 'notDetail';
+    problem?: Json };
   /** Nothing to undo. */
   'session.nothingToUndo': Record<string, never>;
   /** Nothing to redo. */
@@ -59,6 +61,7 @@ const EDIT_WORDS: Record<RefusalData['session.edit']['why'], (problem: Json | un
   notNodes: () => 'its text holds more than operations and groups',
   empty: () => 'its text holds no node',
   notOperation: () => 'its text is not one operation',
+  notDetail: () => 'it names no part and two details of it',
 };
 
 /**

@@ -4,7 +4,7 @@
 
 import { emptyOptree, type Optree, parseOptree, printOptree } from '@ncotb/kerne-optree/text';
 import { overridesOf } from './records.ts';
-import { applyEdits, goneKeys, isEditFault } from './tree-edit.ts';
+import { applyEdits, goneKeys, isEditFault, rekey, rekeyOverrides } from './tree-edit.ts';
 import type { Json, Override, OverrideChange, SessionEvent, EventBody, Stacks, WorkEvent, WorkKind } from './types.ts';
 
 /**
@@ -164,7 +164,12 @@ export function applyEvent(s: Shared, ev: EventBody & { stacks?: Stacks }): void
     }
     case 'edited': {
       const made = applyEdits(s.optree, ev.edits);
-      if (!isEditFault(made)) setTree(s, made);
+      if (isEditFault(made)) break;
+      // (Keys rewritten first: what then names an operation deleted goes under its new key.)
+      setOverrides(s, rekeyOverrides(s.overrides, ev.edits));
+      const selection = [...s.selection].map((key) => rekey(key, ev.edits));
+      setSelection(s, 'set', selection);
+      setTree(s, made);
       break;
     }
     case 'tree':

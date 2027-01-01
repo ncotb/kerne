@@ -80,6 +80,11 @@ function editOf(v: unknown): TreeEdit | undefined {
       const at = e.at === undefined ? undefined : placeOf(e.at);
       return e.at !== undefined && !at ? undefined : { op: 'bar', ...(at ? { at } : {}) };
     }
+    case 'refer':
+      return text(e.from) && text(e.to) ? { op: 'refer', from: e.from, to: e.to } : undefined;
+    case 'detail':
+      return text(e.part) && text(e.from) && text(e.to)
+        ? { op: 'detail', part: e.part, from: e.from, to: e.to } : undefined;
     default:
       return undefined;
   }

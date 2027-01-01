@@ -81,7 +81,7 @@ A session starts with an empty optree and no file. Four commands are for it:
 | `edit` | a list of edits, all made or none (`session.edit` says which can't be and why, with kerne-optree's own problem) |
 | `save` | the optree and what it is made of written; the request is the host's to read |
 
-The edits (`TreeEdit`): `insert` (nodes as the text language's lines, given ids the tree hasn't had; just above the rollback bar where no place is given), `remove`, `move`, `change` (an operation replaced by the one its line gives), `suppress`, `group`, `ungroup`, `rename` (a group), `bar` (the rollback bar moved, or taken away). Every client applies them with the same function, `applyEdits`, so each makes the same ids.
+The edits (`TreeEdit`): `insert` (nodes as the text language's lines, given ids the tree hasn't had; just above the rollback bar where no place is given), `remove`, `move`, `change` (an operation replaced by the one its line gives), `suppress`, `group`, `ungroup`, `rename` (a group), `bar` (the rollback bar moved, or taken away). Every client applies them with the same function, `applyEdits`, so each makes the same ids. Two edits repair references: `refer` points every reference to one stable name at another, in the operations' values (kerne-optree's `refer`) and among the names of every override's and selection's key; `detail` points a detail below a part (`faces/face#12`) at another detail of it, in the keys whose last name is the part. Where a key so rewritten meets one already there, the one there stays and takes only the slots it lacks from the one that comes (`rekey`, `rekeyOverrides`). Undoing either brings the tree and the overrides back as they were, not the selection.
 
 ```ts
 session.command('tab-1', { type: 'edit', edits: [
