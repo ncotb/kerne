@@ -355,3 +355,32 @@ test('pipeline: a .gltf opened with its .bin, the files in either order', async 
     assert.ok(sent.parts.some((p) => p.meshesFromFile?.length));
   }
 });
+
+test('pipeline: a work\'s pool has the settings\' workers, else the pipeline\'s; a host\'s own never a client\'s',
+  async () => {
+    const settings = defaultSettings('coarse'), glbBytes = await fixtureGlb();
+    /**
+     * The workers each work's meshing asked (an open, a mesh and an export, one list each), the session's settings
+     * changed by `changes` first.
+     */
+    const asks = async (changes: Record<string, Json>, more: Parameters<typeof server>[7] = {}) => {
+      const sv = server(settings, { 'model.glb': glbBytes }, 0, undefined, false, undefined, '1', more);
+      await sv.send({ type: 'settings', changes });
+      const out: number[][] = [];
+      for (const cmd of [{ type: 'open', source: { files: [{ name: 'model.glb' }] } }, { type: 'mesh' },
+        { type: 'export', request: { format: 'glb', name: 'm' } }] as Command[]) {
+        sv.workerCounts.length = 0;
+        const [end] = await sv.send(cmd);
+        assert.equal(end!.outcome, 'done', JSON.stringify(end!.detail));
+        out.push([...new Set(sv.workerCounts)]);
+      }
+      return out;
+    };
+    // (The pipeline's own is 2: server's. Each work meshes: none asks nothing.)
+    const each = (n: number) => [[n], [n], [n]];
+    assert.deepEqual(await asks({ profile: 'coarse' }), each(2));
+    assert.deepEqual(await asks({ workers: 5 }), each(5));
+    for (const w of [0, -1, 1.5, 'x']) assert.deepEqual(await asks({ workers: w }), each(2), String(w));
+    // The host's own: a client's count never reaches the work.
+    assert.deepEqual(await asks({ workers: 5 }, { hostSettings: ['workers'] }), each(2));
+  });

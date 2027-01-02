@@ -6,6 +6,12 @@ import { KernePool, oracleHere } from '@ncotb/kerne-workers';
 import type { PipelineOptions } from '@ncotb/kerne-pipeline/pipeline';
 import { Tessellation } from '@ncotb/kerne-pipeline/tessellation';
 
+/**
+ * The settings serve owns (PipelineOptions.hostSettings): its pipeline takes them from its own options, and its server
+ * refuses a client's `settings` naming one (serve.hostSetting).
+ */
+export const SERVE_HOST_SETTINGS = ['workers'] as const;
+
 /** What serve gives its pipeline's worker (structured-cloneable). */
 export interface ServeSetupData {
   /** The meshing pool's workers. */
@@ -22,5 +28,5 @@ export default function setup(data: ServeSetupData): Omit<PipelineOptions, 'defa
     : new FileStore({ dir: data.cache, maxBytes: data.cacheBytes ?? DEFAULT_FILE_BYTES });
   const tessellation = new Tessellation({ pool: (o) => new KernePool(o),
     ...(store ? { store: async () => store } : {}) });
-  return { tessellation, workers: data.workers, oracle: oracleHere() };
+  return { tessellation, workers: data.workers, hostSettings: SERVE_HOST_SETTINGS, oracle: oracleHere() };
 }

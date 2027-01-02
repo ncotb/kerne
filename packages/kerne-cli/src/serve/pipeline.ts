@@ -5,7 +5,7 @@
 
 import { defaultSettings, type TessellationSettings } from '@ncotb/kerne-pipeline/settings';
 import { workerPipeline, type WorkerPipeline } from '@ncotb/kerne-pipeline/worker-pipeline';
-import type { ServeSetupData } from './pipeline-setup.ts';
+import { SERVE_HOST_SETTINGS, type ServeSetupData } from './pipeline-setup.ts';
 
 /** What serve's pipeline is made with: as `kerne-cli convert` names them. */
 export type ServePipelineOptions = ServeSetupData;
@@ -18,6 +18,8 @@ export interface ServePipeline {
   defaults: TessellationSettings;
   /** The backends it meshes with, primary first, as /session.json says. */
   backends: string[];
+  /** The settings it owns (pipeline-setup.ts' SERVE_HOST_SETTINGS): give the server the same (its hostSettings). */
+  hostSettings: readonly string[];
   /** Ends its worker and the pools in it. */
   close(): Promise<void>;
 }
@@ -28,5 +30,5 @@ export function servePipeline(o: ServePipelineOptions): ServePipeline {
   const pipeline = workerPipeline({ defaults, workers: o.workers, setup: new URL('./pipeline-setup.ts',
     import.meta.url), setupData: o });
   const backends = [defaults.backend, ...(defaults.fallback !== 'none' ? [defaults.fallback] : [])];
-  return { pipeline, defaults, backends, close: () => pipeline.close() };
+  return { pipeline, defaults, backends, hostSettings: SERVE_HOST_SETTINGS, close: () => pipeline.close() };
 }

@@ -27,6 +27,8 @@ export interface ServeRefusalData {
   'serve.badPath': { root: number; path: string };
   /** An `open` naming an upload this server hasn't (`upload`). */
   'serve.noUpload': { upload: string };
+  /** A `settings` command naming one the host owns (`setting`; ServeOptions.hostSettings): refused whole. */
+  'serve.hostSetting': { setting: string };
   /** An export's file asked for by another user than the one who exported it, or one no longer kept. */
   'serve.noExport': { id: string };
   /** serve's pipeline's worker thread ended under a work (`error`, why): that work failed; the next starts another. */
@@ -76,6 +78,7 @@ export const SERVE_REFUSAL_MESSAGES: { [C in ServeRefusalCode]: (d: ServeRefusal
   'serve.noRoot': (d) => `no root ${d.root}`,
   'serve.badPath': (d) => `not a file in root ${d.root}: ${d.path}`,
   'serve.noUpload': (d) => `no upload ${d.upload}`,
+  'serve.hostSetting': (d) => `the setting ${d.setting} is the server's own`,
   'serve.noExport': (d) => `no export ${d.id} for you`,
   'serve.workerLost': (d) => `the pipeline's worker ended (${d.error || 'no reason given'}): its work failed`,
   'serve.setupFailed': (d) => `the pipeline's worker couldn't start (${d.error || 'no reason given'}): its work failed`,

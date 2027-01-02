@@ -6,11 +6,12 @@ import { keepParams, MeshKeep } from '../src/mesh-keep.ts';
 import { defaultSettings } from '../src/settings.ts';
 import { plate } from './fixtures.ts';
 
-test('keepParams: healing, the cache and the import line\'s choices left out; meshing\'s own kept', () => {
+test('keepParams: healing, the cache, the workers and the import line\'s choices left out; meshing\'s own kept', () => {
   const s = defaultSettings('medium'), p = keepParams(s);
   // Left out: each changed alone gives the same parameters.
   for (const [k, v] of [['heal', !s.heal], ['healFixes', []], ['healFit', 123], ['cache', !s.cache],
-    ['dropDegenerate', !s.dropDegenerate], ['repairNestedEdges', !s.repairNestedEdges], ['creaseAngle', 77]] as const) {
+    ['dropDegenerate', !s.dropDegenerate], ['repairNestedEdges', !s.repairNestedEdges], ['creaseAngle', 77],
+    ['workers', 3], ['workers', 1]] as const) {
     assert.equal(keepParams({ ...s, [k]: v }), p, k);
   }
   // Kept: each changed alone gives others.

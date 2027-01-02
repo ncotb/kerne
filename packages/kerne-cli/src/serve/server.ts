@@ -73,8 +73,13 @@ export interface ServeOptions {
   beatMs?: number;
   /** A client whose unsent bytes pass this is closed (default 64 MiB). */
   dropBytes?: number;
-  /** The session's options (its checkOpen is the server's own; undoFirstOpen false unless given). */
-  session?: Omit<SessionOptions, 'checkOpen'>;
+  /** The session's options (its checkOpen and checkSettings are the server's own; undoFirstOpen false unless given). */
+  session?: Omit<SessionOptions, 'checkOpen' | 'checkSettings'>;
+  /**
+   * The settings the host owns (its pipeline's PipelineOptions.hostSettings): a client's `settings` command naming one
+   * is refused whole (serve.hostSetting). None by default.
+   */
+  hostSettings?: readonly string[];
   /** What /session.json says: the server's version and the backends its pipeline has. */
   info?: { version: string; backends: string[] };
 }
@@ -530,7 +535,12 @@ export async function startServer(o: ServeOptions): Promise<Server> {
   };
   // (The first open isn't undone, as in the standalone viewer: its clients have no empty scene to go back to.)
   const session = new Session({ undoFirstOpen: false, ...o.session,
-    checkOpen: (s) => checkSource(s) as unknown as HostRefusal | undefined });
+    checkOpen: (s) => checkSource(s) as unknown as HostRefusal | undefined,
+    checkSettings: (changes) => {
+      const setting = (o.hostSettings ?? []).find((k) => Object.hasOwn(changes, k));
+      return setting === undefined ? undefined
+        : serveRefusal('serve.hostSetting', { setting }) as unknown as HostRefusal;
+    } });
 
   const onMessage = (c: Client, data: unknown) => {
     let msg: { id?: unknown; command?: unknown };
