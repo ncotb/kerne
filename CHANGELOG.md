@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Healing keeps a face's outer bound first** (cad-heal, `HEAL_VERSION` 60): where coincidentEdges merges a lens whose loop was the face's outer bound, the face's largest remaining loop, marked outer in its place, is also moved first among the face's loops. It was left where it was, so a face whose largest loop came after a smaller one was healed into a model validateBrep refuses (`brep.outerNotFirst`: Checking_Fixture_Clamping #8462 in gkv311-opencascade-dataset). 0.6.0 (`HEAL_VERSION` 57) has the bug.
+
 - **`partRequest`** (cad-scene): a B-rep part's tessellation request as `tessellateScene` makes it under a target and options (`PartRequestOptions`): the profile's deflections, the linear one floored for the part's size, the target's smallest angle and meshing limits, the analysis, edges, measures and records. `tessellateScene` makes its requests with it, and `coverage_corpus` does too, so the check meshes parts as users get them.
 
 - **Healing's `loopsReversed`** (cad-heal, on by default; `HEAL_VERSION` 59): a face's loop that alone uses its edges the same way as its neighbours do, beside a loop of the face that agrees with its neighbours and winding the same way as it in (u, v), is reversed, the face's sense kept (`heal.loopsReversed`, the analysis's `face.turned` bit 16), before orientShells' loops step, which turned the neighbours and then flipped the face. ec_exhaust-A's two flanges now heal to their true area (15,322 mm^2, not the outline plus the hole) and their shell faces out. Where the two loops already wind opposite ways (a hole whose rim faces were sewn the other way) the loop is held and said (`heal.loopsHeld`, with both signed areas and their rounding bound).

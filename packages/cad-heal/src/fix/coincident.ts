@@ -36,8 +36,8 @@
 // across each other by more than a tight tolerance has no area, while two arcs making a hole leave their vertices in
 // opposite directions and fail MAX_ANGLE (Checking_Fixture #8462's slit, 8 mm long, its sides up to 4.9e-4 apart at a
 // tolerance of 1e-5). The trouble gate still applies. Where the merge removes the loop marked outer and the face keeps
-// others (#8462's slit was the marked one), the remaining loop of largest (u, v) area becomes the outer, where it
-// clearly is the largest; else the merge is left.
+// others (#8462's slit was the marked one), the remaining loop of largest (u, v) area becomes the outer, moved first
+// in the face's loops, where it clearly is the largest; else the merge is left.
 //
 // A fix that changes topology (as vertexSplit, vertexOnEdge and poleClose do): rows are added, removed and
 // renumbered. The split uses keep their p-curves, cut at the split (at the edge's parameter where the p-curve runs at
@@ -1023,7 +1023,10 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
     }
     const top = areas!.get(best)!, noise = 1e-9 * top;
     if (!(top > 0) || F.loops.some((l) => l !== best && !(areas!.get(l)! < top - noise))) return undefined;
+    // First in the face's loops too: the model's outer bound comes first (validateBrep's outerNotFirst), and the
+    // largest needn't be the one after the removed.
     t.l[best]!.bound = BOUND.outer;
+    F.loops = [best, ...F.loops.filter((l) => l !== best)];
   }
   for (let f = 0; f < t.f.length; f++) {
     if (outer[f] && !t.removedFaces.has(f) && !t.f[f]!.loops.some((l) => t.l[l]!.bound === BOUND.outer)) {

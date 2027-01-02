@@ -986,12 +986,12 @@ test('coincidentEdges: a neighbour whose loops\' winding can\'t be told read eit
  * 11) the x axis from V0 = (0, 0) to V1 = (L, 0) and B (id 12) the cubic back from V1 to V0 with poles (L, 0),
  * (2L / 3, s), (L / 3, -s), (0, 0): y = 3 s t (1 - t) (1 - 2 t) at x = L (1 - t), crossing A at L / 2 and up to
  * 0.2887 s from it. `bounds`: the slit's loop's and the square's (Checking_Fixture #8462's marking by default).
- * `squares`: a second square beside the first, its size, marked inner. The edges'
- * tolerance and the uncertainty `tol`.
+ * `squares`: a second square beside the first, its size, marked inner; where `before`, that many such squares (each
+ * beside the last, ids from 31 by tens) listed before the first. The edges' tolerance and the uncertainty `tol`.
  */
 type Bound = 'outer' | 'inner';
-function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['outer', 'inner'], squares = 0):
-  BrepData {
+function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['outer', 'inner'], squares = 0,
+  before = 0): BrepData {
   const b = new BrepBuilder({ uncertainty: tol });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const pts: number[][] = [];
@@ -1011,7 +1011,11 @@ function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['
   const loops: { kind: 'edge'; bound: Bound; coedges: ReturnType<typeof fwd>[] }[] = [
     { kind: 'edge', bound: bounds[0], coedges: [fwd(A), fwd(B)] },
     { kind: 'edge', bound: bounds[1], coedges: square(-1, L + 1, 21) }];
-  if (squares) loops.push({ kind: 'edge', bound: 'inner', coedges: square(L + 2, L + 2 + squares, 31) });
+  for (let k = 0; k < (squares ? Math.max(1, before) : 0); k++) {
+    const x0 = L + 2 + k * (squares + 1);
+    const coedges = square(x0, x0 + squares, 31 + 10 * k);
+    loops.splice(before ? 1 + k : 2, 0, { kind: 'edge', bound: 'inner', coedges });
+  }
   const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
     faces: [{ face, sense: true }] }), sense: true }] }) });
@@ -1070,6 +1074,18 @@ test('coincidentEdges: a lens not merged: wider than LENS_WIDTH, shorter than LE
   const r = mergeCoincident(module, slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 5))!;
   assert.ok(r);
   assert.deepEqual(loopsOf(r.model), [[1, [21, 22, 23, 24]], [2, [31, 32, 33, 34]]]);
+});
+
+test('coincidentEdges: a lens merged whose face\'s largest loop comes after a smaller one: the largest made the '
+  + 'outer and moved first', () => {
+  // The slit (marked outer), two smaller squares, then the first square: the outer bound must come first, from
+  // third among the loops left.
+  const d = slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 5, 2);
+  assert.deepEqual(loopsOf(d).map(([, ids]) => ids[0]), [11, 31, 41, 21]);
+  const r = mergeCoincident(module, d)!;
+  assert.ok(r, 'merged');
+  assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error').map((x) => x.code), []);
+  assert.deepEqual(loopsOf(r.model), [[1, [21, 22, 23, 24]], [2, [31, 32, 33, 34]], [2, [41, 42, 43, 44]]]);
 });
 
 test('coincidentEdges: a lens within LENS_WIDTH whose loop isn\'t in trouble left (cr10 #38898\'s, its edges apart by '
