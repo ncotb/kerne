@@ -387,6 +387,31 @@ test('the host\'s check of a source: its refusal, nothing changed; not asked aga
   assert.ok(!isRefused(send({ type: 'redo' })) && isRefused(session.command('a', { type: 'fly' })));
 });
 
+test('the host\'s check of settings: its refusal, nothing changed nor meshed; not asked again by an undo', () => {
+  const asked: unknown[] = [];
+  const { send, s, session } = one({ checkSettings: (changes: Record<string, unknown>) => {
+    asked.push(changes);
+    return 'workers' in changes ? { code: 'host.ownSetting', data: { setting: 'workers' }, message: 'the host\'s' }
+      : undefined;
+  } });
+  send({ type: 'open', source: 'f' });
+  send({ type: 'settings', changes: { linear: 0.1 } });
+  const before = [dump(s), session.seq];
+  // (Refused whole: the setting it could have changed isn't, and nothing is meshed again or pushed to undo.)
+  for (const changes of [{ workers: 3 }, { linear: 0.2, workers: 3 }]) {
+    const r = session.command('a', { type: 'settings', changes, mesh: true });
+    assert.ok(isRefused(r) && !isRefusal(r));
+    assert.deepEqual([r.code, r.data], ['host.ownSetting', { setting: 'workers' }]);
+    assert.deepEqual([dump(s), session.seq], before);
+  }
+  assert.equal(s.settings.get('linear'), 0.1);
+  // (Named though unchanged: asked all the same. An undo sets the earlier value without asking.)
+  assert.ok(!isRefused(send({ type: 'settings', changes: { linear: 0.1 } })));
+  send({ type: 'undo' });
+  assert.equal(s.settings.get('linear') ?? null, null);
+  assert.deepEqual(asked, [{ linear: 0.1 }, { workers: 3 }, { linear: 0.2, workers: 3 }, { linear: 0.1 }]);
+});
+
 test('the settings a session starts with: there for who joins, not undone', () => {
   const session = new Session({ settings: { linear: 0.1, heal: true, none: null }, detection: { angle: 30 } });
   const first = session.join({ client: 'a', user: 'ann' });

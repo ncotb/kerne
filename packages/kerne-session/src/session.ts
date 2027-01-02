@@ -38,6 +38,11 @@ export interface SessionOptions {
   checkOpen?: (source: Json) => HostRefusal | undefined;
   /** The host's check of a file a `load` names, as `checkOpen` is of a source. */
   checkLoad?: (file: Json) => HostRefusal | undefined;
+  /**
+   * The host's check of the settings a `settings` command names (one that is the host's own, not a client's to set):
+   * its refusal, or none. Asked of every key named, changed or not; not of what an undo or redo sets again.
+   */
+  checkSettings?: (changes: Record<string, Json>) => HostRefusal | undefined;
 }
 
 /** What a command gave: the events to send every client, in order, and what the host is to do. */
@@ -107,6 +112,7 @@ export class Session {
   private readonly undoFirstOpen: boolean;
   private readonly checkOpen: ((source: Json) => HostRefusal | undefined) | undefined;
   private readonly checkLoad: ((file: Json) => HostRefusal | undefined) | undefined;
+  private readonly checkSettings: ((changes: Record<string, Json>) => HostRefusal | undefined) | undefined;
 
   constructor(options: SessionOptions = {}) {
     this.digestEvery = options.digestEvery ?? 64;
@@ -115,6 +121,7 @@ export class Session {
     this.undoFirstOpen = options.undoFirstOpen ?? true;
     this.checkOpen = options.checkOpen;
     this.checkLoad = options.checkLoad;
+    this.checkSettings = options.checkSettings;
     this.shared.detection = options.detection ?? null;
     for (const [k, v] of Object.entries(options.settings ?? {})) if (v !== null) this.shared.settings.set(k, v);
   }
@@ -367,6 +374,8 @@ export class Session {
         return undefined;
       }
       case 'settings': {
+        const bad = this.checkSettings?.(cmd.changes);
+        if (bad) return bad;
         const before: Record<string, Json> = {}, after: Record<string, Json> = {};
         for (const k of Object.keys(cmd.changes)) {
           const now = s.settings.get(k) ?? null;
