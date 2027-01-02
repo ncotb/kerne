@@ -1,6 +1,7 @@
 // corpus_checks/heal_checks.ts: two scans compared (codes new or grown fail, a hash difference is reported, failures
-// and files on one side only fail), a scan's lines read back, and a real file's record (cad-heal's test scene as
-// STEP, through the script's child mode) read by the same reader and compared with itself.
+// and files on one side only fail), a scan's lines read back, a real file's record (cad-heal's test scene as STEP,
+// through the script's child mode) read by the same reader and compared with itself, and scan's resume, exit codes
+// and refusal of another HEAL_VERSION's scan on copies of that file.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -128,6 +129,49 @@ test('heal_checks: a real file\'s record, from the script\'s child, read by the 
     const c = compareScans(files, twice);
     assert.equal(c.same, healParts().length);
     assert.equal(comparisonFails(c), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('heal_checks: scan resumes (only files not in its output run), exits 3 while files are left and 0 when all are '
+  + 'in, and refuses another HEAL_VERSION\'s output', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'heal-scan-'));
+  try {
+    const bytes = stepOf(healTestScene()), files = ['a', 'b', 'c'].map((x) => path.join(dir, `${x}.stp`));
+    for (const f of files) fs.writeFileSync(f, bytes);
+    const list = (name: string, names: string[]) => {
+      const p = path.join(dir, name);
+      fs.writeFileSync(p, names.join('\n') + '\n');
+      return p;
+    };
+    const out = path.join(dir, 'out.jsonl');
+    const run = (l: string, env: Record<string, string> = {}) => spawnSync(process.execPath,
+      [SCRIPT, 'scan', out, l], { encoding: 'utf8', env: { ...process.env, ...env } });
+    const lines = () => fs.readFileSync(out, 'utf8').trim().split('\n');
+    const first = run(list('one.txt', files.slice(0, 1)));
+    assert.equal(first.status, 0, first.stderr);
+    const header = lines()[0]!;
+    assert.equal(lines().length, 2);
+    // No file started past 0 s: the two new ones left, nothing written.
+    const all = list('all.txt', files);
+    const none = run(all, { BUDGET: '0' });
+    assert.equal(none.status, 3, none.stderr);
+    assert.equal(lines().length, 2);
+    const rest = run(all);
+    assert.equal(rest.status, 0, rest.stderr);
+    assert.equal(lines().length, 4);
+    const { header: h, files: got } = readScan(fs.readFileSync(out, 'utf8'));
+    assert.equal(lines().filter((l) => l === header).length, 1);
+    assert.ok(h && Number.isInteger(h.healVersion));
+    assert.deepEqual([...got.values()].map((r) => path.basename(r.file)), ['a.stp', 'b.stp', 'c.stp']);
+    assert.equal(comparisonFails(compareScans(got, got)), false);
+    // Another version's output: refused, left as it was.
+    const other = JSON.stringify({ healVersion: h!.healVersion + 1 }) + '\n';
+    fs.writeFileSync(out, other);
+    const refused = run(all);
+    assert.equal(refused.status, 2, refused.stderr);
+    assert.equal(fs.readFileSync(out, 'utf8'), other);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
