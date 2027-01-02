@@ -16769,10 +16769,17 @@ await check('optree recording', async () => {
     const asked = [];
     const report = await cadViewer.replay(part, { askFile: async (f) => (asked.push(f), files[f.name]) });
     await settled();
-    return { none: [none.aborted, none.applied], asked, report, now: seen() };
+    const now = seen();
+    // (The first import made once more at the end: its file is asked for once.)
+    const twice = [];
+    await cadViewer.replay({ ...rec, events: [...part.events, part.events.find((e) => e.type === 'edit')] },
+      { askFile: async (f) => (twice.push(f.name), files[f.name]) });
+    return { none: [none.aborted, none.applied], asked, report, now, twice };
   })()`)).after as { none: [{ kind: string; at: { type: string } } | undefined, number]; asked: { name: string;
     size?: number; sha256?: string }[]; report: { divergences: unknown[]; applied: number; steps: number };
-    now: Seen };
+    now: Seen; twice: string[] };
+  expect(JSON.stringify(asking.twice) === '["tri.obj","second.glb"]',
+    `a file two edits read, asked for: ${JSON.stringify(asking.twice)}`);
   expect(asking.none[0]?.kind === 'notOpened' && asking.none[0].at.type === 'edit',
     `an asker that gives no file: ${JSON.stringify(asking.none)}`);
   expect(JSON.stringify(asking.asked.map((f) => f.name)) === '["tri.obj","second.glb"]' &&
