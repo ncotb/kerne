@@ -22,6 +22,8 @@ test('divergences in words: each kind as the notice and kerne-gui replay say it'
       + '30 edge segments on 1 part'],
     [{ kind: 'detected', at, now: { outcome: 'stopped', parts: 3 }, recorded: { outcome: 'noModel' } },
       'event 7 (pick, 1200 ms): stopped after 3 parts, recorded noModel'],
+    [{ kind: 'ran', at, now: ['a1', 'a4'], recorded: [] }, 'event 7 (pick, 1200 ms): failed a1, a4, recorded nothing'],
+    [{ kind: 'ran', at, now: [], recorded: ['a2'] }, 'event 7 (pick, 1200 ms): failed nothing, recorded a2'],
     [{ kind: 'viewSize', at, width: 800, height: 600, recordedWidth: 640, recordedHeight: 480 },
       'event 7 (pick, 1200 ms): the view is 800x600, recorded 640x480: the pick is at the recorded pixel'],
     [{ kind: 'picked', at, x: 10, y: 20.25, path: null, recorded: 'asm/nut' },
@@ -37,7 +39,8 @@ test('divergences in words: each kind as the notice and kerne-gui replay say it'
 
 test('isStep: what replay acts on, and what it keeps only for reading', () => {
   const ev = (e: object) => ({ t: 0, ...e }) as RecordedEvent;
-  const steps = [{ type: 'load', files: [] }, { type: 'control', path: 'View/Zoom selected' },
+  const steps = [{ type: 'load', files: [] }, { type: 'edit', edits: [] }, { type: 'scene', action: 'new' },
+    { type: 'control', path: 'View/Zoom selected' },
     { type: 'select', source: 'tree', paths: [] }, { type: 'select', source: 'id', paths: [] },
     { type: 'api', method: 'view', args: [] }, { type: 'camera' }, { type: 'state' },
     { type: 'pick', x: 0, y: 0, add: false, path: null }, { type: 'appearance', path: 'a', override: {} },
@@ -53,7 +56,8 @@ test('isStep: what replay acts on, and what it keeps only for reading', () => {
     { type: 'control', path: 'Settings/B-Rep Meshing/Profile' }, { type: 'control', path: 'View/Render edges' },
     { type: 'control', path: 'View/Mesh edge detection...' },
     { type: 'control', path: 'View/Section/Cut along X' }].map(ev);
-  const others = [{ type: 'control', path: 'File/Open file...' }, { type: 'control', path: 'File/Theme' },
+  const others = [{ type: 'ran', failed: [] }, { type: 'control', path: 'File/Open file...' },
+    { type: 'control', path: 'File/Theme' },
     { type: 'control', path: 'File/Devices' }, { type: 'control', path: 'Settings/Theme' },
     { type: 'control', path: 'Settings/Layout' }, { type: 'control', path: 'Settings/Touch behaviours' },
     { type: 'control', path: 'Settings/Shortcut hints' }, { type: 'control', path: 'Settings/Reset to defaults' },

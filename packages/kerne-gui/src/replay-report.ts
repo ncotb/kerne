@@ -24,6 +24,8 @@ export type Divergence =
   | { kind: 'noNode'; at: At; path: string }
   /** Mesh edge detection did otherwise than recorded. */
   | { kind: 'detected'; at: At; now: EdgeFound; recorded: EdgeFound }
+  /** A run of the optree failed other operations than recorded (their ids). */
+  | { kind: 'ran'; at: At; now: string[]; recorded: string[] }
   /** The view's size not the recorded one, at a pick (picked at the recorded pixel all the same). */
   | { kind: 'viewSize'; at: At; width: number; height: number; recordedWidth: number; recordedHeight: number }
   /** A pick found another node than recorded (null: nothing). */
@@ -48,6 +50,8 @@ export function divergenceText(d: Divergence): string {
     case 'fileNotGiven': return `${atText(d.at)}: ${d.name} (${d.size} bytes) wasn't given`;
     case 'noControl': return `${atText(d.at)}: no control ${d.path}`;
     case 'noNode': return `${atText(d.at)}: no node at ${d.path}`;
+    case 'ran': return `${atText(d.at)}: failed ${d.now.join(', ') || 'nothing'}, recorded `
+      + `${d.recorded.join(', ') || 'nothing'}`;
     case 'detected': return `${atText(d.at)}: ${foundText(d.now)}, recorded ${foundText(d.recorded)}`;
     case 'viewSize': return `${atText(d.at)}: the view is ${d.width}x${d.height}, recorded `
       + `${d.recordedWidth}x${d.recordedHeight}: the pick is at the recorded pixel`;
@@ -83,7 +87,8 @@ export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/I
  */
 export const isStep = (e: RecordedEvent) => (e.type === 'control' ? !NOT_REPLAYED.test(e.path) : e.type === 'select'
   ? e.source === 'tree' || e.source === 'id' || e.source === 'list' || e.source === 'double' || e.source === 'cleared'
-  : ['load', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'exportMeshing', 'detect', 'look', 'roll']
+  : ['load', 'edit', 'scene', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'exportMeshing', 'detect',
+    'look', 'roll']
     .includes(e.type));
 
 /** A replay's outcome in words. */

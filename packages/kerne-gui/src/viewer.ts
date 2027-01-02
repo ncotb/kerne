@@ -1487,7 +1487,9 @@ export class Viewer {
       this.meshing = false;
       this.abortLoad?.();
     }
-    return this.loadModel(src, format, gen, !!opts.keep && !!this.model);
+    // (A scene with nothing placed has no view to keep: what comes in its place is fitted as a first model is.)
+    const placed = this.graph ? this.graph.scene.roots.length + (this.graph.scene.rootParts?.length ?? 0) : 0;
+    return this.loadModel(src, format, gen, !!opts.keep && !!this.model && placed > 0);
   }
 
   private show(root: THREE.Object3D, model: ModelInfo, looks: Looks | undefined, keep: boolean): void {

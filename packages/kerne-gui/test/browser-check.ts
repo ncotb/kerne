@@ -16594,6 +16594,188 @@ await check('optree definitions and scene operations', async () => {
   return undefined;
 });
 
+// A STEP import heals as its line says: healed by default, the healed model's triangles; one more with healing off
+// beside it adds the model's as written; the saved text's second line says so (written here by hand).
+await check('optree step import heals', async () => {
+  const bytes = fs.readFileSync(step);
+  const line = `import a2 "raw.stp" size=${bytes.length} sha256=${
+    (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex')} t=(500 0 0) heal=off`;
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const stepFile = async (name) => new File([await (await fetch('/content/as1.stp')).blob()], name);
+    await cadViewer.scenes.add([await stepFile('as1.stp')], { heal: true });
+    await settled();
+    const healed = { ...seen(), failed: viewer.model?.parts.failed };
+    await cadViewer.scenes.add([await stepFile('raw.stp')], { heal: false, x: 500 });
+    await settled();
+    const saved = await cadViewer.scenes.save({ name: 'kept', form: 'pair' });
+    const text = new TextDecoder().decode(saved.find((f) => f.name.endsWith('.kops')).bytes);
+    return { healed, both: { ...seen(), failed: viewer.model?.parts.failed }, text };
+  })()`, { healDefault: true })).after as { healed: { triangles: number; rows: string[]; failed: number };
+    both: { triangles: number; rows: string[]; failed: number }; text: string };
+  expect(r.healed.triangles === healedTriangles && r.healed.failed === 0 && r.healed.rows[0] === 'a1:ran',
+    `healed: ${JSON.stringify(r.healed)}, expected ${healedTriangles} triangles`);
+  expect(r.both.triangles === healedTriangles + triangles && r.both.failed === 0 && r.both.rows[1] === 'a2:ran',
+    `with one as written: ${JSON.stringify(r.both)}, expected ${healedTriangles + triangles} triangles`);
+  expect(r.text.split('\n')[2] === line, `the text: ${r.text.split('\n')[2]}, expected ${line}`);
+  return undefined;
+});
+// The pane's menu and keys: Copy and Paste make the import again (its triangles twice); Suppress by the menu; two
+// selected and grouped under the name its dialog takes; a row clicked and Delete pressed takes it away, a group with
+// what it holds.
+await check('optree pane menu and keys', async () => {
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    await cadViewer.scenes.add([await glbFile('as1.glb')]);
+    await settled();
+    const item = (row, key) => cadViewer.optree.menu(row).find((i) => i.key === key);
+    const out = { keys: cadViewer.optree.menu(0).map((i) => i.key) };
+    cadViewer.optree.select(['a1']);
+    item(0, 'copy').action();
+    item(0, 'paste').action();
+    await settled();
+    out.pasted = seen();
+    item(1, 'suppress').action();
+    await settled();
+    out.suppressed = seen();
+    item(1, 'suppress').action();
+    await settled();
+    cadViewer.optree.select(['a1', 'a2']);
+    item(0, 'group').action();
+    await new Promise((res) => setTimeout(res, 400));
+    const d = document.querySelector('dialog[data-key=groupName]');
+    d.querySelector('input').value = 'Pair';
+    d.querySelector('button.primary').click();
+    await settled();
+    out.grouped = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const row = document.querySelector('.optree-row.group').getBoundingClientRect();
+    for (const t of ['pointerdown', 'pointerup']) {
+      document.elementFromPoint(row.left + 40, row.top + 9).dispatchEvent(new PointerEvent(t, { bubbles: true,
+        clientX: row.left + 40, clientY: row.top + 9, button: 0, pointerId: 1 }));
+    }
+    out.selected = [...cadViewer.optree.selected()];
+    document.getElementById('optree').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true,
+      cancelable: true }));
+    await settled();
+    out.deleted = seen();
+    return out;
+  })()`)).after as { keys: string[]; pasted: Seen; suppressed: Seen; grouped: Seen & { name: string };
+    selected: string[]; deleted: Seen };
+  for (const k of ['editOperation', 'suppress', 'delete', 'cut', 'copy', 'paste', 'group']) {
+    expect(r.keys.includes(k), `the menu's items: ${r.keys}, expected ${k}`);
+  }
+  const is = (name: 'pasted' | 'suppressed' | 'grouped' | 'deleted', n: number, rows: string[]) =>
+    expect(r[name].triangles === n * triangles && JSON.stringify(r[name].rows) === JSON.stringify(rows),
+      `${name}: ${JSON.stringify(r[name])}, expected ${n * triangles} triangles, ${rows}`);
+  is('pasted', 2, ['a1:ran', 'a2:ran', 'bar:ran']);
+  is('suppressed', 1, ['a1:ran', 'a2:suppressed', 'bar:ran']);
+  is('grouped', 2, ['g3:ran', 'a1:ran', 'a2:ran', 'bar:ran']);
+  expect(r.grouped.name === 'Pair' && JSON.stringify(r.selected) === '["g3"]',
+    `the group: ${JSON.stringify([r.grouped.name, r.selected])}`);
+  is('deleted', 0, ['bar:ran']);
+  return undefined;
+});
+
+// A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
+// with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
+// empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+await check('optree recording', async () => {
+  // (The first import's file is this run's own, one triangle: nothing kept from an earlier page can stand in for
+  // it, so a replay that shows it was given it.)
+  const crypto = await import('node:crypto');
+  const obj = `# ${crypto.randomUUID()}\nv 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n`;
+  const bytes = Buffer.from(obj);
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const objFile = `new File([${JSON.stringify(obj)}], 'tri.obj')`;
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    cadViewer.record(true);
+    const first = ${objFile}, second = await glbFile('second.glb');
+    await cadViewer.scenes.add([first], { x: 100 });
+    await cadViewer.scenes.add([second]);
+    await settled();
+    for (const edits of [[{ op: 'suppress', ids: ['a2'], suppressed: true }],
+      [{ op: 'group', ids: ['a1'], name: 'One' }], [{ op: 'rename', id: 'g3', name: 'First' }]]) {
+      cadViewer.optree.edit(edits);
+      await settled();
+    }
+    const saved = (await cadViewer.scenes.save({ name: 'kept', form: 'pair' })).map((f) => new File([f.bytes],
+      f.name));
+    await cadViewer.scenes.fresh();
+    await settled();
+    await cadViewer.scenes.load(saved);
+    await settled();
+    const was = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const rec = cadViewer.record(false);
+    const b64 = async (f) => {
+      const u = new Uint8Array(await f.arrayBuffer());
+      let text = '';
+      for (let i = 0; i < u.length; i += 8192) text += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return { name: f.name, data: btoa(text) };
+    };
+    return { was, rec, saved: await Promise.all(saved.map(b64)),
+      events: rec.events.filter((e) => ['edit', 'scene', 'load'].includes(e.type)) };
+  })()`)).after as { was: Seen & { name: string }; rec: object; saved: { name: string; data: string }[];
+    events: { type: string; action?: string; fresh?: boolean; edits?: { op: string }[];
+      sources?: { name: string; sha256: string; size?: number; url?: string }[]; files?: { name: string }[] }[] };
+  // (Replayed in a page of its own, as a recording is: nothing shown before it.)
+  const again = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const saved = ${JSON.stringify(r.saved)}.map((f) => new File([Uint8Array.from(atob(f.data),
+      (c) => c.charCodeAt(0))], f.name));
+    const first = ${objFile}, second = await glbFile('second.glb');
+    const report = await cadViewer.replay(rec, { files: [first, second, ...saved] });
+    await settled();
+    const now = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const short = await cadViewer.replay(rec, { files: [second, ...saved] });
+    return { report, now, short: short.divergences.map((d) => [d.kind, d.name]), shortApplied: short.applied };
+  })()`)).after as { now: Seen & { name: string }; short: [string, string][]; shortApplied: number;
+    report: { steps: number; applied: number; divergences: unknown[] } };
+  const rows = ['g3:ran', 'a1:ran', 'a2:suppressed', 'bar:ran'];
+  expect(r.was.triangles === 1 && JSON.stringify(r.was.rows) === JSON.stringify(rows) && r.was.name === 'First',
+    `recorded: ${JSON.stringify(r.was)}`);
+  const kinds = r.events.map((e) => (e.type === 'edit' ? e.edits!.map((x) => x.op).join('+')
+    : `${e.type} ${e.action}`));
+  expect(JSON.stringify(kinds) === JSON.stringify(['insert', 'insert', 'suppress', 'group', 'rename', 'scene new',
+    'scene load']), `the recording's events: ${JSON.stringify(kinds)}`);
+  expect(JSON.stringify(r.events[0]!.sources) === JSON.stringify([{ name: 'tri.obj', sha256, size: bytes.length }]) &&
+    !r.events[0]!.fresh && r.events[1]!.sources![0]!.name === 'second.glb',
+  `the imports' sources: ${JSON.stringify([r.events[0], r.events[1]!.sources])}`);
+  expect(JSON.stringify(r.events[6]!.files!.map((f) => f.name).sort()) === '["kept.kops","kept.kscn"]',
+    `the loaded scene's files: ${JSON.stringify(r.events[6])}`);
+  expect(again.report.divergences.length === 0 && again.report.applied === again.report.steps &&
+    again.report.steps >= 7, `the replay: ${JSON.stringify(again.report)}`);
+  expect(again.now.triangles === 1 && JSON.stringify(again.now.rows) === JSON.stringify(rows) &&
+    again.now.name === 'First', `replayed: ${JSON.stringify(again.now)}`);
+  // The recording up to its new scene, replayed alone: the scene is the edits' own making (the whole recording ends
+  // with a saved scene loaded, which needs no import's file), so its import ran on the file the replay gave.
+  const part = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const cut = rec.events.findIndex((e) => e.type === 'scene');
+    await cadViewer.replay({ ...rec, events: rec.events.slice(0, cut) },
+      { files: [${objFile}, await glbFile('second.glb')] });
+    await settled();
+    return seen();
+  })()`)).after as Seen;
+  expect(part.triangles === 1 && JSON.stringify(part.rows) === JSON.stringify(rows),
+    `the edits replayed alone: ${JSON.stringify(part)}`);
+  // The same with the first import's file from a URL that has other bytes: its import fails where the recording's
+  // ran, and the replay says so at that run.
+  const other = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const cut = rec.events.findIndex((e) => e.type === 'scene');
+    const report = await cadViewer.replay({ ...rec, events: rec.events.slice(0, cut) },
+      { files: [await glbFile('second.glb')], urls: { 'tri.obj': '/content/faces.glb' } });
+    return report.divergences.filter((d) => d.kind === 'ran').map((d) => [d.now, d.recorded]);
+  })()`)).after as [string[], string[]][];
+  expect(other.length > 0 && JSON.stringify(other[0]) === '[["a1"],[]]',
+    `another file in the import's place: ${JSON.stringify(other)}`);
+  // (Without the first import's file: said, by its name, and that step not made.)
+  expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'tri.obj') &&
+    again.shortApplied === again.report.steps - 1, `a file not given: ${JSON.stringify([again.short,
+    again.shortApplied])}`);
+  return undefined;
+});
+
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);
