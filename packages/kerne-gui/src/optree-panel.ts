@@ -71,6 +71,9 @@ export class OptreePanel {
     container.addEventListener('pointercancel', this.cancel);
     container.addEventListener('contextmenu', this.context);
     container.addEventListener('dblclick', this.double);
+    // (Focused by a press in it, so its keys are its own: the page's shortcuts don't see them.)
+    container.tabIndex = -1;
+    container.addEventListener('keydown', this.key);
     this.refresh();
   }
 
@@ -150,6 +153,7 @@ export class OptreePanel {
       return this.refresh();
     }
     this.press = { row, x: e.clientX, y: e.clientY, dragging: false };
+    this.container.focus({ preventScroll: true });
     if (e.pointerType === 'touch') {
       this.press.menu = setTimeout(() => {
         const p = this.press;
@@ -258,6 +262,21 @@ export class OptreePanel {
     else if (r.kind === 'group') this.binding.renameGroup(r.id, r.text);
   };
 
+  /** The selection's actions by key: Delete or Backspace; ctrl or cmd with X, C, V (pasted after the last selected). */
+  private readonly key = (e: KeyboardEvent): void => {
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    const action = !mod && (e.key === 'Delete' || e.key === 'Backspace') ? 'delete'
+      : mod && k === 'x' ? 'cut' : mod && k === 'c' ? 'copy' : mod && k === 'v' ? 'paste' : undefined;
+    if (!action) return;
+    // (On the last row selected that is shown, as its menu would be; none: the pane's own, Paste alone.)
+    const shown = this.rows.map((r, i) => (r.kind !== 'bar' && this.selection.includes(r.id) ? i : -1))
+      .filter((i) => i >= 0);
+    const item = this.menuItems(shown.at(-1)).find((i) => i.key === action);
+    e.preventDefault();
+    e.stopPropagation();
+    if (item && 'action' in item && !item.disabled) item.action();
+  };
+
   /** The actions on a row (and the selection it is of), or with no row the pane's own (Paste). */
   menuItems(row: number | undefined): MenuEntry[] {
     const r = row === undefined ? undefined : this.rows[row];
@@ -310,6 +329,7 @@ export class OptreePanel {
     this.container.removeEventListener('pointercancel', this.cancel);
     this.container.removeEventListener('contextmenu', this.context);
     this.container.removeEventListener('dblclick', this.double);
+    this.container.removeEventListener('keydown', this.key);
     this.list.remove();
     this.mark.remove();
     this.container.classList.remove('optree');

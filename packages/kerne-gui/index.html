@@ -89,6 +89,7 @@
     #side.has-optree #tree { top: calc(var(--optree-h) + 5px); }
     body.tree-closed #optree, body.tree-closed #optree-divider { visibility: hidden; }
     .optree { user-select: none; -webkit-user-select: none; }
+    .optree:focus { outline: none; }
     .optree-list { position: relative; min-width: max-content; padding-bottom: 18px; }
     .optree-row { display: flex; align-items: center; gap: 4px; height: 18px; white-space: nowrap; cursor: default; }
     .optree-row.selected { background: var(--row-selected); }
