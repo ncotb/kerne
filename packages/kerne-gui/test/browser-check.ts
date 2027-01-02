@@ -16678,6 +16678,91 @@ await check('optree pane menu and keys', async () => {
 // A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
 // with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
 // empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+// Import...'s dialog: an address and a place typed make an import there; a choice that's no import (one node taken,
+// none named) keeps the dialog open and says which; Defaults sets the choices back; choices kept as the defaults start
+// the next dialog, but for the place, which is an import's own; Cancel imports nothing.
+await check('optree import dialog', async () => {
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    const dialog = async () => {
+      for (let t = 0; t < 100 && !document.querySelector('dialog.cv-dialog[open]'); t++) await frame();
+      return document.querySelector('dialog.cv-dialog[open]');
+    };
+    const closed = async () => {
+      for (let t = 0; t < 100 && document.querySelector('dialog.cv-dialog[open]'); t++) await frame();
+    };
+    const controller = (d, name) => [...d.querySelectorAll('.lil-gui .controller')]
+      .find((c) => c.querySelector('.name')?.textContent === name);
+    const type = (el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const press = (d, value) => [...d.querySelectorAll('button')].find((b) => b.value === value).click();
+    const lines = async () => {
+      if (!cadViewer.optree.rows().some((r) => r.kind === 'operation')) return [];
+      const saved = await cadViewer.scenes.save({ name: 'kept', form: 'pair' });
+      return new TextDecoder().decode(saved.find((f) => f.name.endsWith('.kops')).bytes).split('\\n')
+        .filter((l) => l.startsWith('import '));
+    };
+    const out = {};
+    ui.control('File/Import...').$button.click();
+    let d = await dialog();
+    out.title = d.querySelector('h2').textContent;
+    out.buttons = [...d.querySelectorAll('button')].map((b) => b.value).filter((v) => v !== 'close').sort();
+    type(d.querySelector('input[aria-label=URL]'), '/content/as1.glb');
+    type(controller(d, 'X (mm)').querySelector('input'), '40');
+    const take = controller(d, 'Take').querySelector('select');
+    take.selectedIndex = 1;
+    take.dispatchEvent(new Event('change', { bubbles: true }));
+    press(d, 'url');
+    await frame();
+    await frame();
+    d = await dialog();
+    out.fault = d.textContent.match(/Not an import as it is: [^.]*\\./g) ?? [];
+    out.keptAfterFault = [d.querySelector('input[aria-label=URL]').value,
+      controller(d, 'X (mm)').querySelector('input').value];
+    out.before = (await lines()).length;
+    press(d, 'defaults');
+    await frame();
+    out.afterDefaults = [controller(d, 'X (mm)').querySelector('input').value,
+      controller(d, 'Take').querySelector('select').selectedIndex];
+    type(controller(d, 'Y (mm)').querySelector('input'), '-7');
+    type(controller(d, 'Crease angle (3MF, STL, OBJ)').querySelector('input'), '45');
+    const kept = controller(d, 'Use these as the defaults for later imports').querySelector('input');
+    kept.click();
+    press(d, 'url');
+    await closed();
+    await settled();
+    out.one = seen();
+    out.lines = await lines();
+    ui.control('File/Import...').$button.click();
+    d = await dialog();
+    out.next = [d.querySelector('input[aria-label=URL]').value,
+      controller(d, 'Y (mm)').querySelector('input').value,
+      controller(d, 'Crease angle (3MF, STL, OBJ)').querySelector('input').value,
+      controller(d, 'Use these as the defaults for later imports').querySelector('input').checked];
+    press(d, 'cancel');
+    await closed();
+    await settled();
+    out.two = seen();
+    return out;
+  })()`)).after as { title: string; buttons: string[]; fault: string[]; keptAfterFault: string[]; before: number;
+    afterDefaults: [string, number]; one: Seen; lines: string[]; next: [string, string, string, boolean]; two: Seen };
+  expect(r.title === 'Import' && JSON.stringify(r.buttons) === '["cancel","defaults","files","url"]',
+    `the dialog: ${JSON.stringify([r.title, r.buttons])}`);
+  expect(r.fault.length === 1 && r.fault[0]!.includes('Sub-tree') && r.before === 0 &&
+    JSON.stringify(r.keptAfterFault) === '["/content/as1.glb","40"]',
+  `one node taken with none named: ${JSON.stringify([r.fault, r.before, r.keptAfterFault])}`);
+  expect(JSON.stringify(r.afterDefaults) === '["0",0]', `after Defaults: ${JSON.stringify(r.afterDefaults)}`);
+  expect(r.lines.length === 1 && / url="[^"]*\/content\/as1\.glb"/.test(r.lines[0]!) &&
+    / t=\(0 -7 0\)/.test(r.lines[0]!) && r.one.triangles > 0 && r.one.rows[0] === 'a1:ran',
+  `the import made: ${JSON.stringify([r.lines, r.one])}`);
+  expect(r.next[0].endsWith('/content/as1.glb') && r.next[1] === '0' && r.next[2] === '45' && r.next[3] === false,
+    `the next dialog: ${JSON.stringify(r.next)}`);
+  expect(JSON.stringify(r.two) === JSON.stringify(r.one), `after Cancel: ${JSON.stringify(r.two)}`);
+});
 await check('optree recording', async () => {
   // (The first import's file is this run's own, one triangle: nothing kept from an earlier page can stand in for
   // it, so a replay that shows it was given it.)
