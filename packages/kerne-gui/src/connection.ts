@@ -10,6 +10,11 @@
 // page is asked to load again (`reload`), and is then told the scene with its meshes as they come. Edges found by
 // a detection run after a load's end are told under that load as they come (`edges`), the one thing said after it.
 //
+// A scene made by running an optree (work of kind `run` or `load`, and meshing again where the scene is a run's, which
+// runs the tree again) is another scene each time: what was said of the one before is set aside as its work begins,
+// and no load again is asked (the page loads when the session says the work began). Should the work end with no scene
+// said (failed, or stopped with none to follow), the one before is the scene still, and is told to a load as before.
+//
 // The events are kept as the server said them, never decoded: decoded arrays are handed to the page (transferred),
 // and a blob asked for again comes from the browser's cache.
 
@@ -160,7 +165,8 @@ export class Silence {
 }
 
 /** Whether work of this kind makes a scene's meshes (its `done` ends a load). */
-const meshes = (kind: WorkKind | undefined) => kind === 'open' || kind === 'mesh';
+const meshes = (kind: WorkKind | undefined) => kind === 'open' || kind === 'mesh' || kind === 'run'
+  || kind === 'load';
 
 /** The distinct buffers of the typed arrays in a value (objects and arrays, a few deep), to transfer. */
 function buffersOf(value: unknown, into: Set<ArrayBuffer>, depth = 4): void {
@@ -195,6 +201,8 @@ export class SceneStream {
   private readonly post: (m: FromConnection, transfer: ArrayBuffer[]) => void;
   private log: Entry[] = [];
   private readonly kinds = new Map<number, WorkKind>();
+  // A run's work under way that has said no scene yet, and what was said of the scene before it.
+  private running: { work: number; before: Entry[] } | undefined;
   private run: Run | undefined;
   // The run a welcome found told to its end, the page's to keep (`keep`) or replace (a load), and what was said
   // since that it's to be told if kept.
@@ -226,6 +234,7 @@ export class SceneStream {
   private forget(): void {
     this.log = [];
     this.kinds.clear();
+    this.running = undefined;
     if (this.run) this.run.dead = true;
     this.run = undefined;
     this.unhold();
@@ -254,6 +263,15 @@ export class SceneStream {
     else if (ev.type === 'began') {
       this.kinds.set(ev.work, ev.kind);
       if (!meshes(ev.kind)) return;
+      if (ev.kind !== 'open' && (ev.kind !== 'mesh' || this.log.some((e) => 'said' in e && e.said.type === 'ran'))) {
+        // (A run on a run that said no scene: the scene is still the one before both.)
+        this.running = { work: ev.work, before: this.running?.before ?? this.log };
+        this.log = [{ began: ev.kind }];
+        if (this.run) this.run.dead = true;
+        this.run = undefined;
+        this.unhold();
+        return;
+      }
       // (Meshing again on a scene whose load has been told its end; a load still going is told it as it comes. An
       // open's own work begins with no scene yet.)
       const again = live && (!this.run || this.run.ended)
@@ -264,11 +282,22 @@ export class SceneStream {
       // (An export's progress is its asker's, not the scene's.)
       // (Edges a detection run finds on a scene whose load has been told its end are told it still, as they come.)
       const kind = this.kinds.get(ev.work);
+      if (ev.event.type === 'scene' && this.running?.work === ev.work) this.running = undefined;
       if (kind !== 'export') this.add({ said: ev.event }, kind === 'detect' && ev.event.type === 'edges');
-    } else if (ev.type === 'ended' && ev.outcome === 'failed' && meshes(this.kinds.get(ev.work))) {
-      const d = (ev.detail ?? {}) as { error?: unknown; code?: unknown };
-      this.add({ failed: { message: typeof d.error === 'string' ? d.error : 'the server\'s work failed',
-        ...(typeof d.code === 'string' ? { code: d.code } : {}) } });
+    } else if (ev.type === 'ended') {
+      if (ev.outcome === 'failed' && meshes(this.kinds.get(ev.work))) {
+        const d = (ev.detail ?? {}) as { error?: unknown; code?: unknown };
+        this.add({ failed: { message: typeof d.error === 'string' ? d.error : 'the server\'s work failed',
+          ...(typeof d.code === 'string' ? { code: d.code } : {}) } });
+      }
+      if (this.running?.work === ev.work) {
+        // (No scene came of it: the one before is the scene still. A load told of this work has been told its end, a
+        // failure's, or waits as one stopped does.)
+        this.log = this.running.before;
+        this.running = undefined;
+        if (this.run && !this.run.ended) this.run.dead = true;
+        this.run = undefined;
+      }
     }
   }
 
