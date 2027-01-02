@@ -1,9 +1,12 @@
 // The details below an import's parts (faces, edges, vertices, curves, points) carried when the import is made again
 // from other source bytes: for each (part, detail) a key holds, the part's detail now that is the same thing, or
 // none, with candidates (cad-scene's matchPartDetails, run per part as a pool job). A part is the same where the node
-// matcher carried its number (ledger.ts); a part whose geometry key is the same keeps every detail's id, no job.
+// matcher carried its number (ledger.ts); a part whose geometry key is the same keeps every detail's id, no job. For
+// a text loaded without its binary, a save's anchors keep each held detail's evidence (fragmentEvidence, cad-scene's
+// detailEvidence) and the details are found from it (anchoredDetails, matchAnchoredDetails).
 
-import type { DetailMatchInput, DetailMatchOutput, DetailSide, Mesh, Part } from '@ncotb/cad-scene';
+import type { AnchoredMatchInput, DetailEvidence, DetailEvidenceInput, DetailEvidenceOutput, DetailMatchInput,
+  DetailMatchOutput, DetailSide, Mesh, Part } from '@ncotb/cad-scene';
 import type { DetailReport } from '@ncotb/kerne-optree';
 import type { KernePoolBase } from '@ncotb/kerne-workers';
 import type { Fragment } from './fragment.ts';
@@ -98,15 +101,95 @@ export async function fragmentDetails(earlier: Fragment, now: Fragment, held: re
       continue;
     }
     for (const [before, after] of r.moved) moved.push([part, before, after]);
-    const candidateAt = new Int32Array(r.lost.length ? r.lost.length + 1 : 0), candidates: string[] = [];
-    r.lost.forEach((l, k) => {
-      for (const c of l.candidates) candidates.push(c);
-      candidateAt[k + 1] = candidates.length;
-    });
-    if (r.lost.length || r.overlapSkipped || r.ended) {
-      report.push({ part, lost: r.lost.map((l) => l.detail), candidateAt: candidates.length ? candidateAt
-        : new Int32Array(0), candidates, overlapSkipped: r.overlapSkipped, ended: r.ended });
+    const rep = reportOf(part, r);
+    if (rep) report.push(rep);
+  }
+  return { moved, report };
+}
+
+/** A part's matching said as its report, where anything is lost, skipped, unanchored or ended; else undefined. */
+function reportOf(part: string, r: DetailMatchOutput): DetailReport | undefined {
+  const candidateAt = new Int32Array(r.lost.length ? r.lost.length + 1 : 0), candidates: string[] = [];
+  r.lost.forEach((l, k) => {
+    for (const c of l.candidates) candidates.push(c);
+    candidateAt[k + 1] = candidates.length;
+  });
+  if (!r.lost.length && !r.overlapSkipped && !r.ended && !r.unanchored) return undefined;
+  return { part, lost: r.lost.map((l) => l.detail), candidateAt: candidates.length ? candidateAt
+    : new Int32Array(0), candidates, overlapSkipped: r.overlapSkipped, ended: r.ended,
+  ...(r.unanchored ? { unanchored: r.unanchored } : {}) };
+}
+
+/** The job each part's evidence is written by at a save (cad-scene's detailEvidenceJob). */
+export const EVIDENCE_JOB_EXPORT = 'detailEvidenceJob';
+/** The job each part's held details are found from their evidence by (cad-scene's anchoredMatchJob). */
+export const ANCHORED_JOB_EXPORT = 'anchoredMatchJob';
+
+/** What a part's evidence job gave: its evidence and the held details it has no row for, or the job's error code. */
+export type PartEvidence = DetailEvidenceOutput | { failed: string };
+
+/**
+ * The evidence of an import's held details (`held`, of `fragment`'s parts), part by part, each part's job in the pool
+ * under its limits, parts in the order of their names: a part the fragment hasn't gets none (undefined).
+ */
+export async function fragmentEvidence(fragment: Fragment, held: readonly HeldDetail[],
+  deps: Omit<DetailDeps, 'meshOf'>): Promise<Map<string, PartEvidence | undefined>> {
+  const byPart = new Map<string, HeldDetail[]>();
+  for (const h of held) {
+    const l = byPart.get(h.part);
+    if (l) l.push(h);
+    else byPart.set(h.part, [h]);
+  }
+  const out = new Map<string, PartEvidence | undefined>(), job = { module: deps.module, export: EVIDENCE_JOB_EXPORT };
+  for (const part of [...byPart.keys()].sort()) {
+    const hs = byPart.get(part)!, p = partOf(fragment, hs[0]!.number);
+    if (!p) { out.set(part, undefined); continue; }
+    const input: DetailEvidenceInput = { side: sideOf({ ...deps, meshOf: () => undefined }, p, false),
+      held: [...new Set(hs.map((h) => h.detail))] };
+    try {
+      out.set(part, await deps.pool.run<DetailEvidenceOutput>(job, input, deps.limits));
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      out.set(part, { failed: typeof code === 'string' ? code : 'error' });
     }
+  }
+  return out;
+}
+
+/**
+ * The held details of an import made from anchors (a text loaded without its binary, its source other bytes than
+ * the anchors were written from), matched part by part from the evidence the anchors keep (`evidence`, by part name;
+ * cad-scene's matchAnchoredDetails, each part's job in the pool under its limits). A part with held details but no
+ * evidence has them all unanchored; a part `now` hasn't loses them.
+ */
+export async function anchoredDetails(now: Fragment, held: readonly HeldDetail[],
+  evidence: ReadonlyMap<string, readonly DetailEvidence[]>, deps: Omit<DetailDeps, 'meshOf'>):
+  Promise<FragmentDetails> {
+  const byPart = new Map<string, HeldDetail[]>();
+  for (const h of held) {
+    const l = byPart.get(h.part);
+    if (l) l.push(h);
+    else byPart.set(h.part, [h]);
+  }
+  const moved: FragmentDetails['moved'] = [], report: DetailReport[] = [];
+  const job = { module: deps.module, export: ANCHORED_JOB_EXPORT };
+  for (const part of [...byPart.keys()].sort()) {
+    const hs = byPart.get(part)!, is = partOf(now, hs[0]!.number);
+    const details = [...new Set(hs.map((h) => h.detail))];
+    if (!is) { report.push(bareReport(part, details)); continue; }
+    const input: AnchoredMatchInput = { now: sideOf({ ...deps, meshOf: () => undefined }, is, false),
+      evidence: evidence.get(part) ?? [], held: details };
+    let r: DetailMatchOutput;
+    try {
+      r = await deps.pool.run<DetailMatchOutput>(job, input, deps.limits);
+    } catch (e) {
+      const code = (e as { code?: unknown }).code;
+      report.push(bareReport(part, details, typeof code === 'string' ? code : 'error'));
+      continue;
+    }
+    for (const [before, after] of r.moved) moved.push([part, before, after]);
+    const rep = reportOf(part, r);
+    if (rep) report.push(rep);
   }
   return { moved, report };
 }

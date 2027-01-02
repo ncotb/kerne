@@ -12,6 +12,7 @@ import type { CoedgeRef, HealGrowth, Row } from './heal-codes.ts';
 import type { StepWriteProblem } from './export-codes.ts';
 import type { BrepProblem } from './import-codes.ts';
 import type { Diagnostic } from './scene.ts';
+import { readHeld } from './detail-match.ts';
 
 export type { Named, NamedKind };
 
@@ -22,6 +23,11 @@ const coedges = (xs: readonly CoedgeRef[]): Named[] => xs.flatMap((x) => [...nam
 const examples = (x: { examples: readonly CoedgeRef[] }) => coedges(x.examples);
 const growths = (x: { growths: readonly HealGrowth[] }) => x.growths.flatMap((g) => named(g.kind, g.id));
 const none = () => [];
+/** The entity a held detail's key names (detail-match.ts's readHeld): a face, edge or vertex, or an item. */
+const heldNamed = (detail: string): Named[] => {
+  const h = readHeld(detail);
+  return h ? named(h.kind === 'curve' || h.kind === 'point' ? 'item' : h.kind, h.id) : [];
+};
 
 /** What a carried diagnostic (a code and data, its own package's) names: cad-brep's, step-parser's, or ours. */
 function carried(code: string | undefined, data: unknown): Named[] {
@@ -234,6 +240,7 @@ const NAMED: { readonly [C in DiagnosticCode]: (data: DiagnosticData[C]) => Name
   'import.emptyAssemblies': (x) => many('entity', x.ids),
   'import.namesUnmatched': none,
   'import.failed': none,
+  'import.badAnchor': (x) => heldNamed(x.detail),
   'import.stretchesBaked': none,
   'import.brepNotStretched': none,
   'import.brepStretched': (x) => carried(x.code, x.data),

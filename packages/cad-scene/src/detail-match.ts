@@ -86,27 +86,38 @@ export interface DetailMatchOutput {
   ended: boolean;
   /** The work done (rows visited, pairs tested, samples classified): what a test of its growth counts. */
   work: number;
+  /** From anchors (matchAnchoredDetails): the held details no evidence is of, each lost with no candidates. */
+  unanchored?: number;
 }
 
-type V3 = [number, number, number];
-const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+export type V3 = [number, number, number];
+export const dist = (a: V3, b: V3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+export const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
 
 /** A held detail's parts: its group and kind, its id, a sibling suffix (`:2`) kept as it is. */
-interface Held { group: string; kind: 'face' | 'edge' | 'curve' | 'vertex' | 'point'; id: number; suffix: string }
+export interface Held {
+  /** Its group (`faces`). */
+  group: string;
+  /** Its kind (`face`). */
+  kind: 'face' | 'edge' | 'curve' | 'vertex' | 'point';
+  /** Its id. */
+  id: number;
+  /** A sibling suffix (`:2`), or empty. */
+  suffix: string;
+}
 const HELD = /^(faces|edges|vertices)\/(face|edge|curve|vertex|point)#(\d+)(:\d+)?$/;
 const GROUP_OF = { face: 'faces', edge: 'edges', curve: 'edges', vertex: 'vertices', point: 'vertices' } as const;
 
 /** A held detail read as a key below a part; undefined for a group (`faces`) or `detected`, which need no matching. */
-function readHeld(detail: string): Held | undefined {
+export function readHeld(detail: string): Held | undefined {
   const m = HELD.exec(detail);
   if (!m || GROUP_OF[m[2] as Held['kind']] !== m[1]) return undefined;
   return { group: m[1]!, kind: m[2] as Held['kind'], id: Number(m[3]), suffix: m[4] ?? '' };
 }
-const keyOf = (kind: Held['kind'], id: number, suffix = '') => `${GROUP_OF[kind]}/${kind}#${id}${suffix}`;
+export const keyOf = (kind: Held['kind'], id: number, suffix = '') => `${GROUP_OF[kind]}/${kind}#${id}${suffix}`;
 
 /** Sorted ids with their rows, for lookups without a Map per row. */
-class ById {
+export class ById {
   private readonly ids: Uint32Array;
   private readonly rows: Int32Array;
   constructor(ids: ArrayLike<number>, keep: (row: number) => boolean = () => true) {
@@ -130,8 +141,8 @@ class ById {
 }
 
 /** A compressed list per row: row r's entries are list[at[r]] up to list[at[r + 1]]. */
-interface Csr { at: Int32Array; list: Int32Array }
-function csr(n: number, pairs: ArrayLike<number>): Csr {
+export interface Csr { at: Int32Array; list: Int32Array }
+export function csr(n: number, pairs: ArrayLike<number>): Csr {
   const at = new Int32Array(n + 1);
   for (let k = 0; k < pairs.length; k += 2) at[pairs[k]! + 1]!++;
   for (let r = 0; r < n; r++) at[r + 1]! += at[r]!;
@@ -139,10 +150,10 @@ function csr(n: number, pairs: ArrayLike<number>): Csr {
   for (let k = 0; k < pairs.length; k += 2) list[fill[pairs[k]!]!++] = pairs[k + 1]!;
   return { at, list };
 }
-const each = (c: Csr, r: number) => c.list.subarray(c.at[r]!, c.at[r + 1]!);
+export const each = (c: Csr, r: number) => c.list.subarray(c.at[r]!, c.at[r + 1]!);
 
 /** Points near others: a grid of cells of at least the largest tolerance, the 27 cells around a point searched. */
-class Near {
+export class Near {
   private readonly cells = new KeyIndex(3);
   private readonly rows: Csr;
   private readonly cell: number;
@@ -177,7 +188,7 @@ class Near {
 }
 
 /** One B-rep model as the tiers read it: its rows by id, its adjacency, its boundary points. */
-class Model {
+export class Model {
   readonly d: BrepData;
   readonly uncertainty: number;
   readonly faces: ById;
@@ -302,7 +313,7 @@ function uvOn(m: Model, g: () => Geometry, f: number, p: V3, tol: number): [numb
 }
 
 /** Where `p` lies on face f's surface (its foot) and the distance to it; undefined where it can't be said. */
-function onSurface(m: Model, g: () => Geometry, f: number, p: V3, tol: number):
+export function onSurface(m: Model, g: () => Geometry, f: number, p: V3, tol: number):
   { uv: [number, number]; foot: V3; distance: number } | undefined {
   const s = m.surface(f), uv = s && uvOn(m, g, f, p, tol);
   if (!s || !uv) return undefined;
@@ -314,7 +325,7 @@ function onSurface(m: Model, g: () => Geometry, f: number, p: V3, tol: number):
  * A per-kind number the same surface has in any file (a plane's signed offset with its normal's sign fixed, a
  * cylinder's or sphere's radius, a cone's semi-angle, a torus's major radius; 0 for the rest), to index faces by.
  */
-function surfaceScalar(m: Model, f: number): { kind: number; value: number } {
+export function surfaceScalar(m: Model, f: number): { kind: number; value: number } {
   const s = m.d.face.surface[f]!;
   if (s < 0) return { kind: 0, value: 0 };
   const kind = m.d.surface.kind[s]!, r = m.d.surface.real[s]!, pool = m.d.pool.surfaceReal;
@@ -331,11 +342,11 @@ function surfaceScalar(m: Model, f: number): { kind: number; value: number } {
 }
 
 /** The work budget's state. */
-interface Budget { work: number; limit: number; ended: boolean }
-const over = (b: Budget) => (b.work > b.limit ? (b.ended = true) : false);
+export interface Budget { work: number; limit: number; ended: boolean }
+export const over = (b: Budget) => (b.work > b.limit ? (b.ended = true) : false);
 
 /** Each side's match by row (-1 none) with the tier it was found by, and the ties kept as candidates. */
-class Matches {
+export class Matches {
   readonly wasTo: Int32Array;
   readonly nowTo: Int32Array;
   readonly tier: Uint8Array;
@@ -361,7 +372,7 @@ class Matches {
  * Pairs proposed by a tier, each (was, now) once: matched where each side's row is in one pair only; the others kept
  * as ties. By a sort, no map per row.
  */
-function settle(pairs: [number, number][], m: Matches, t: number, count: { work: number }): void {
+export function settle(pairs: [number, number][], m: Matches, t: number, count: { work: number }): void {
   pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   const uniq = pairs.filter((p, k) => k === 0 || p[0] !== pairs[k - 1]![0] || p[1] !== pairs[k - 1]![1]);
   const perNow = new Int32Array(m.nowTo.length);
@@ -434,7 +445,7 @@ async function matchFaces(was: Model, now: Model, input: DetailMatchInput, heldF
 }
 
 /** The largest tolerance of a table's rows, at least the part's uncertainty. */
-function maxTol(x: Model, table: 'vertex' | 'edge' | 'face'): number {
+export function maxTol(x: Model, table: 'vertex' | 'edge' | 'face'): number {
   let t = x.uncertainty;
   const col = x.d[table].tolerance;
   for (let r = 0; r < col.length; r++) if (Number.isFinite(col[r]!) && col[r]! > t) t = col[r]!;
@@ -464,13 +475,13 @@ function unchanged(was: Model, now: Model, f: number, g: number, tol: number, ne
 }
 
 /** Whether two rows are as near as the looser of their own tolerances allows. */
-const withinRows = (d: number, a: number, c: number) => d <= Math.max(a, c);
+export const withinRows = (d: number, a: number, c: number) => d <= Math.max(a, c);
 
 /**
  * Whether each point can be given one of its hits, no hit twice: points closer together than the tolerance (a short
  * edge's ends) each see the other's too, so those with the fewest hits are given theirs first.
  */
-function oneToOne(hits: number[][]): boolean {
+export function oneToOne(hits: number[][]): boolean {
   const order = hits.map((_, k) => k).sort((a, c) => hits[a]!.length - hits[c]!.length || a - c);
   const used = new Set<number>();
   for (const k of order) {
@@ -497,7 +508,7 @@ function sameSurface(was: Model, now: Model, f: number, g: number, tol: number, 
 }
 
 /** Steps inward from a loop piece's middle, as fractions of the piece's length in (u, v): the first inside is taken. */
-const INSIDE_STEPS = [0.1, 0.01, 0.001];
+export const INSIDE_STEPS = [0.1, 0.01, 0.001];
 /** The loop pieces tried for a point inside a face. */
 const INSIDE_PIECES = 4;
 
@@ -506,7 +517,7 @@ const INSIDE_PIECES = 4;
  * face API's pieces have the face on their left) from the piece's middle, in the face API's own (u, v), the first
  * step classifyOnFace puts inside; undefined where none is.
  */
-function insidePoint(m: Model, g: Geometry, f: number, tol: number): { p: V3; n: V3 } | undefined {
+export function insidePoint(m: Model, g: Geometry, f: number, tol: number): { p: V3; n: V3 } | undefined {
   const row = m.d.face.surface[f]!;
   const pieces = row < 0 ? undefined : g.facePieces(f);
   if (!pieces || pieces.status !== 'ok') return undefined;
@@ -533,7 +544,7 @@ function insidePoint(m: Model, g: Geometry, f: number, tol: number): { p: V3; n:
 }
 
 /** Face f's unit normal at (u, v), turned by its sense; undefined where the surface has none there. */
-function facing(m: Model, g: Geometry, f: number, uv: [number, number]): V3 | undefined {
+export function facing(m: Model, g: Geometry, f: number, uv: [number, number]): V3 | undefined {
   const row = m.d.face.surface[f]!;
   const r = row < 0 ? undefined : g.surfaceNormal(row, uv);
   if (!r || r.status !== 'ok' || STATUS[r.statuses[0]!] !== 'ok') return undefined;
@@ -546,7 +557,7 @@ function facing(m: Model, g: Geometry, f: number, uv: [number, number]): V3 | un
  * and their copies a period over where the surface is periodic, so a point's parameters needn't be in the period the
  * face's loops are in (a closed form's [0, 2 pi) against p-curves over [pi, 3 pi]).
  */
-function classifiedIn(g: Geometry, f: number, uv: [number, number], tol: number): boolean {
+export function classifiedIn(g: Geometry, f: number, uv: [number, number], tol: number): boolean {
   const sides = g.classifyOnFace(f, uv, tol);
   return sides.status === 'ok' && STATUS[sides.statuses[0]!] === 'ok' && SIDE[sides.sides[0]!] === 'in';
 }
@@ -558,9 +569,11 @@ const FACE_CELLS = 64;
  * Faces by where they are, for the overlap tier's samples. A face on a plane, cylinder, cone or extrusion lies in the
  * box of its boundary (each of its points is on a ruling between two points of its boundary), so such a face is put
  * in the cells its boundary's box covers: its edges' curves' rigorous bounds over their ranges and its vertices,
- * grown by `tol`. The rest (other surfaces, a box unknown, one over FACE_CELLS cells) are `everywhere`.
+ * grown by `tol`. A face on another surface is put in the cells of its surface's bound over its p-curves' (u, v)
+ * box, else over the surface's domain where finite. The rest (a box unknown, one over FACE_CELLS cells) are
+ * `everywhere`.
  */
-class FaceGrid {
+export class FaceGrid {
   private readonly cells = new KeyIndex(3);
   private readonly rows: Csr;
   /** The faces tried wherever a sample is, ascending. */
@@ -593,11 +606,15 @@ class FaceGrid {
   private cellOf(p: V3): [number, number, number] {
     return [Math.floor(p[0] / this.cell) | 0, Math.floor(p[1] / this.cell) | 0, Math.floor(p[2] / this.cell) | 0];
   }
-  /** A ruled face's boundary box (x lo, x hi, y lo, y hi, z lo, z hi) grown by `tol`; undefined for the rest. */
+  /**
+   * A face's box (x lo, x hi, y lo, y hi, z lo, z hi) grown by `tol`: a ruled face's its boundary's, another's its
+   * surface's bound over its p-curves' (u, v) box (surfaceBound); undefined where neither can be said.
+   */
   private boxOf(x: Model, g: Geometry, f: number, tol: number, count: { work: number }): number[] | undefined {
     const s = x.d.face.surface[f]!, kind = s < 0 ? -1 : x.d.surface.kind[s]!;
+    if (kind < 0) return undefined;
     if (kind !== SURFACE_KIND.plane && kind !== SURFACE_KIND.cylinder && kind !== SURFACE_KIND.cone
-      && kind !== SURFACE_KIND.extrusion) return undefined;
+      && kind !== SURFACE_KIND.extrusion) return this.uvBoxOf(x, g, f, s, tol, count);
     const b = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
     const grow = (lo: number[]) => {
       for (let k = 0; k < 3; k++) b[2 * k] = Math.min(b[2 * k]!, lo[2 * k]!), b[2 * k + 1] = Math.max(b[2 * k + 1]!,
@@ -618,6 +635,39 @@ class FaceGrid {
       grow([p[0], p[0], p[1], p[1], p[2], p[2]]);
     }
     return b.map((v, k) => (k % 2 ? v + tol : v - tol));
+  }
+  /**
+   * A face's box from its surface's bound over a (u, v) box the face lies within: its loops' pieces' p-curves' (their
+   * rigorous bounds over the pieces' ranges), else, where a piece has no p-curve of the model's own (one the face API
+   * projected), the surface's whole domain where it is finite. Undefined where neither can be said.
+   */
+  private uvBoxOf(x: Model, g: Geometry, f: number, s: number, tol: number, count: { work: number }):
+    number[] | undefined {
+    const uv = this.pcurvesBox(x, g, f, count) ?? (() => {
+      const info = g.surfaceInfo(s);
+      const d = [info.u[0], info.u[1], info.v[0], info.v[1]];
+      return info.status === 'ok' && d.every((v) => Number.isFinite(v)) ? d : undefined;
+    })();
+    if (!uv) return undefined;
+    const r = g.surfaceBound(s, uv);
+    if (r.status !== 'ok' || STATUS[r.statuses[0]!] !== 'ok') return undefined;
+    return Array.from(r.boxes.subarray(0, 6), (v, k) => (k % 2 ? v + tol : v - tol));
+  }
+  /** The (u, v) box of a face's loops' pieces' p-curves, the model's own; undefined where a piece has none. */
+  private pcurvesBox(x: Model, g: Geometry, f: number, count: { work: number }): number[] | undefined {
+    const pieces = g.facePieces(f);
+    if (pieces.status !== 'ok' || !pieces.coedge.length) return undefined;
+    const uv = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let k = 0; k < pieces.coedge.length; k++) {
+      count.work++;
+      const pc = x.d.coedge.pcurve[pieces.coedge[k]!]!, t0 = pieces.travel[2 * k]!, t1 = pieces.travel[2 * k + 1]!;
+      if (pc < 0 || !Number.isFinite(t0) || !Number.isFinite(t1)) return undefined;
+      const r = g.curveBound(pc, [Math.min(t0, t1), Math.max(t0, t1)]);
+      if (r.status !== 'ok' || STATUS[r.statuses[0]!] !== 'ok') return undefined;
+      uv[0] = Math.min(uv[0]!, r.boxes[0]!), uv[1] = Math.max(uv[1]!, r.boxes[1]!);
+      uv[2] = Math.min(uv[2]!, r.boxes[2]!), uv[3] = Math.max(uv[3]!, r.boxes[3]!);
+    }
+    return uv;
   }
   /** The faces whose cell holds `p` (ascending), the `everywhere` ones aside. */
   at(p: V3): ArrayLike<number> & Iterable<number> {
@@ -748,7 +798,7 @@ function overlap(was: Model, now: Model, mesh: Mesh, held: number[], m: Matches,
 }
 
 /** About the model's size: its vertices' box's diagonal. */
-function partSize(x: Model): number {
+export function partSize(x: Model): number {
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (const p of x.points) {
     for (let k = 0; k < 3; k++) lo[k] = Math.min(lo[k]!, p[k]!), hi[k] = Math.max(hi[k]!, p[k]!);
@@ -876,7 +926,7 @@ function matchVertices(was: Model, now: Model, edges: Matches, rows: number[], b
 }
 
 /** Point and curve items: by position (a point's; a curve's ends and middle), unique both ways. */
-function itemPlaces(x: Model): (V3[] | undefined)[] {
+export function itemPlaces(x: Model): (V3[] | undefined)[] {
   const d = x.d, out: (V3[] | undefined)[] = [];
   for (let k = 0; k < d.item.kind.length; k++) {
     if (d.item.kind[k] === ITEM_KIND.point) {
@@ -894,7 +944,7 @@ function itemPlaces(x: Model): (V3[] | undefined)[] {
 }
 
 /** Whether a body is a wire whose edges are curve# details (missingWires' reading). */
-const wireEdge = (x: Model, id: number): number => {
+export const wireEdge = (x: Model, id: number): number => {
   const d = x.d;
   for (let k = 0; k < d.item.kind.length; k++) {
     if (d.item.kind[k] !== ITEM_KIND.body || d.body.kind[d.item.ref[k]!] !== BODY_KIND.wire) continue;
@@ -908,7 +958,7 @@ const wireEdge = (x: Model, id: number): number => {
 };
 
 /** What a held detail became; the lost with their candidates. */
-interface Found { to?: number; tier: number; candidates: number[] }
+export interface Found { to?: number; tier: number; candidates: number[] }
 
 /** The B-rep part's held details matched. */
 async function matchBrep(input: DetailMatchInput, held: Held[], b: Budget, out: DetailMatchOutput):
@@ -973,7 +1023,7 @@ async function matchBrep(input: DetailMatchInput, held: Held[], b: Budget, out: 
 }
 
 /** A mesh-only part's details by their content: each id's triangles', segments' or points' positions, hashed. */
-async function contentKeys(meshes: readonly Mesh[], kind: Held['kind'], count: { work: number }):
+export async function contentKeys(meshes: readonly Mesh[], kind: Held['kind'], count: { work: number }):
   Promise<Map<number, string>> {
   // Each id's coordinates, over every mesh in order, in one typed array per id: sized in a first pass, written in a
   // second (a face can be a whole imported mesh, past what a number[] holds).
@@ -1015,7 +1065,7 @@ async function contentKeys(meshes: readonly Mesh[], kind: Held['kind'], count: {
 }
 
 /** The ids a mesh-only part's meshes hold for a kind. */
-function meshIds(meshes: readonly Mesh[], kind: Held['kind']): Set<number> {
+export function meshIds(meshes: readonly Mesh[], kind: Held['kind']): Set<number> {
   const out = new Set<number>();
   for (const m of meshes) {
     if (kind === 'face') for (const r of m.faces) if (r.source !== null) out.add(r.source);

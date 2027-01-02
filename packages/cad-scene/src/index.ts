@@ -79,6 +79,8 @@ export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, typ
   tidyResult, type TidyRunner, tidySteps } from './tidy.ts';
 export { DETAIL_TIERS, DETAIL_WORK_PER_ROW, detailMatchJob, type DetailMatchInput, type DetailMatchOutput,
   type DetailSide, DETAIL_FALLBACK_TOLERANCE, matchPartDetails, OVERLAP_SAMPLES } from './detail-match.ts';
+export { anchoredMatchJob, type AnchoredMatchInput, detailEvidence, type DetailEvidence, type DetailEvidenceInput,
+  detailEvidenceJob, type DetailEvidenceOutput, matchAnchoredDetails, ROUND_DIGITS, VS_CAP } from './detail-anchors.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,
