@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Healing keeps a face's outer bound first** (cad-heal, `HEAL_VERSION` 60): where coincidentEdges merges a lens whose loop was the face's outer bound, the face's largest remaining loop, marked outer in its place, is also moved first among the face's loops. It was left where it was, so a face whose largest loop came after a smaller one was healed into a model validateBrep refuses (`brep.outerNotFirst`: Checking_Fixture_Clamping #8462 in gkv311-opencascade-dataset). 0.6.0 (`HEAL_VERSION` 57) has the bug.
+- **Healing keeps a face's outer bound first** (cad-heal, `HEAL_VERSION` 61): a face that loses a loop to coincidentEdges (a lens merged whole, its loop removed) and is left with one loop marked outer gets that loop first among its loops, as the model's rules have it. It could be left behind another, so the face was healed into a model validateBrep refuses (`brep.outerNotFirst`): Checking_Fixture_Clamping #8462 in gkv311-opencascade-dataset, whose file marks both its slit and its real outer loop outer, the slit first. 0.6.0 (`HEAL_VERSION` 57) has the bug. Faces no fix changes keep their loops' order as the file gives it.
 
 - **`partRequest`** (cad-scene): a B-rep part's tessellation request as `tessellateScene` makes it under a target and options (`PartRequestOptions`): the profile's deflections, the linear one floored for the part's size, the target's smallest angle and meshing limits, the analysis, edges, measures and records. `tessellateScene` makes its requests with it, and `coverage_corpus` does too, so the check meshes parts as users get them.
 

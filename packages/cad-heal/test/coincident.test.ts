@@ -985,13 +985,17 @@ test('coincidentEdges: a neighbour whose loops\' winding can\'t be told read eit
  * One face (id 1) on the plane z = 0: a square from (-1, -3) to (L + 1, 3) (edges 21 to 24) with a slit in it, A (id
  * 11) the x axis from V0 = (0, 0) to V1 = (L, 0) and B (id 12) the cubic back from V1 to V0 with poles (L, 0),
  * (2L / 3, s), (L / 3, -s), (0, 0): y = 3 s t (1 - t) (1 - 2 t) at x = L (1 - t), crossing A at L / 2 and up to
- * 0.2887 s from it. `bounds`: the slit's loop's and the square's (Checking_Fixture #8462's marking by default).
- * `squares`: a second square beside the first, its size, marked inner; where `before`, that many such squares (each
- * beside the last, ids from 31 by tens) listed before the first. The edges' tolerance and the uncertainty `tol`.
+ * 0.2887 s from it. `bounds`: the slit's loop's and the square's. `squares`: a second square beside the first, its
+ * size, marked inner; with `o.before`, that many such squares (each beside the last, ids from 31 by tens) listed
+ * before the first. `o.slitAt`: the slit's loop's place in the face's loops (first by default). `o.other`: a second
+ * face (id 2) no fix touches, a square from (-20, -3) to (-10, 3) (edges 51 to 54, marked outer) with a square hole
+ * from (-17, -1) to (-13, 1) (edges 61 to 64, inner) listed first. The edges' tolerance and the uncertainty `tol`.
+ * (Checking_Fixture #8462's marking: the slit first and outer, an inner square, then the real outer, marked outer.)
  */
 type Bound = 'outer' | 'inner';
 function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['outer', 'inner'], squares = 0,
-  before = 0): BrepData {
+  o: { before?: number; slitAt?: number; other?: boolean } = {}): BrepData {
+  const before = o.before ?? 0;
   const b = new BrepBuilder({ uncertainty: tol });
   const plane = b.addSurface({ kind: 'plane', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] } });
   const pts: number[][] = [];
@@ -999,8 +1003,8 @@ function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['
   const fwd = (edge: number) => ({ edge, orientation: 'forward' as const });
   const E = (c: ReturnType<typeof line> | ReturnType<typeof quad>, st: number, en: number, id: number) =>
     b.addEdge({ curve: b.addCurve(c), start: st, end: en, sameSense: true, tolerance: tol, id });
-  const square = (x0: number, x1: number, id: number) => {
-    const q = [P(x0, -3), P(x1, -3), P(x1, 3), P(x0, 3)];
+  const square = (x0: number, x1: number, id: number, y = 3) => {
+    const q = [P(x0, -y), P(x1, -y), P(x1, y), P(x0, y)];
     return q.map((v, k) => fwd(E(line(pts[v]!, pts[q[(k + 1) % 4]!]!), v, q[(k + 1) % 4]!, id + k)));
   };
   const V0 = P(0, 0), V1 = P(L, 0);
@@ -1016,15 +1020,30 @@ function slitFace(L: number, s: number, tol: number, bounds: [Bound, Bound] = ['
     const coedges = square(x0, x0 + squares, 31 + 10 * k);
     loops.splice(before ? 1 + k : 2, 0, { kind: 'edge', bound: 'inner', coedges });
   }
-  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops });
+  if (o.slitAt) loops.splice(o.slitAt, 0, loops.splice(0, 1)[0]!);
+  const face = b.addFace({ surface: plane, sameSense: true, id: 1, loops }), faces = [{ face, sense: true }];
+  if (o.other) {
+    const hole = { kind: 'edge' as const, bound: 'inner' as const, coedges: square(-17, -13, 61, 1) };
+    const rim = { kind: 'edge' as const, bound: 'outer' as const, coedges: square(-20, -10, 51) };
+    faces.push({ face: b.addFace({ surface: plane, sameSense: true, id: 2, loops: [hole, rim] }), sense: true });
+  }
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
-    faces: [{ face, sense: true }] }), sense: true }] }) });
-  return b.finish();
+    faces }), sense: true }] }) });
+  const d = b.finish();
+  // (The builder writes a face's outer loop first, as the model's rules have it: face 2's rows swapped after, its
+  // hole first as a file can give it.)
+  if (o.other) {
+    const l = d.face.firstLoop[[...d.face.id].indexOf(2)]!, lp = d.loop;
+    for (const col of [lp.kind, lp.bound, lp.first, lp.count, lp.id] as { [i: number]: number }[]) {
+      [col[l], col[l + 1]] = [col[l + 1]!, col[l]!];
+    }
+  }
+  return d;
 }
 
-/** The face of id 1's loops: each one's bound and its coedges' edges' ids, sorted. */
-const loopsOf = (d: BrepData) => {
-  const f = [...d.face.id].indexOf(1), out: [number, number[]][] = [];
+/** The face of id `id`'s loops: each one's bound and its coedges' edges' ids, sorted. */
+const loopsOf = (d: BrepData, id = 1) => {
+  const f = [...d.face.id].indexOf(id), out: [number, number[]][] = [];
   for (let l = d.face.firstLoop[f]!; l < d.face.firstLoop[f]! + d.face.loopCount[f]!; l++) {
     const ids = Array.from({ length: d.loop.count[l]! }, (_, k) => d.edge.id[d.coedge.edge[d.loop.first[l]! + k]!]!);
     out.push([d.loop.bound[l]!, ids.sort((x, y) => x - y)]);
@@ -1080,12 +1099,34 @@ test('coincidentEdges: a lens merged whose face\'s largest loop comes after a sm
   + 'outer and moved first', () => {
   // The slit (marked outer), two smaller squares, then the first square: the outer bound must come first, from
   // third among the loops left.
-  const d = slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 5, 2);
+  const d = slitFace(8, 1e-3, 1e-5, ['outer', 'inner'], 5, { before: 2 });
   assert.deepEqual(loopsOf(d).map(([, ids]) => ids[0]), [11, 31, 41, 21]);
   const r = mergeCoincident(module, d)!;
   assert.ok(r, 'merged');
   assert.deepEqual(validateBrep(r.model).filter((x) => x.severity === 'error').map((x) => x.code), []);
   assert.deepEqual(loopsOf(r.model), [[1, [21, 22, 23, 24]], [2, [31, 32, 33, 34]], [2, [41, 42, 43, 44]]]);
+});
+
+test('coincidentEdges: a lens merged from a face whose real outer is marked outer too (#8462\'s marking): the outer '
+  + 'first, wherever the slit was; a face no fix touches left as it came', () => {
+  const OUTER: [number, number[]] = [1, [21, 22, 23, 24]], SMALL: [number, number[]] = [2, [31, 32, 33, 34]];
+  // The slit first and outer, the smaller square inner, the first square outer: two outer bounds, the first of them
+  // first, so no error as given (outerBounds warns); the second face's outer bound second, the file's error.
+  for (const slitAt of [0, 1]) {
+    const d = slitFace(8, 1e-3, 1e-5, ['outer', 'outer'], 5, { before: 1, slitAt, other: true });
+    assert.deepEqual(loopsOf(d).map(([, ids]) => ids[0]), slitAt ? [31, 11, 21] : [11, 31, 21]);
+    assert.deepEqual(loopsOf(d).map(([bound]) => bound), slitAt ? [2, 1, 1] : [1, 2, 1]);
+    const given = loopsOf(d, 2);
+    assert.deepEqual(given, [[2, [61, 62, 63, 64]], [1, [51, 52, 53, 54]]]);
+    const r = mergeCoincident(module, d)!;
+    assert.ok(r, `merged, the slit at ${slitAt}`);
+    assert.deepEqual(r.merged.map((m) => [...m.edges].sort()), [[11, 12]]);
+    const errs = validateBrep(r.model).filter((x) => x.severity === 'error');
+    // Only the untouched face's own outerNotFirst, from the file.
+    assert.deepEqual(errs.map((x) => [x.code, (x.data as { id: number }).id]), [['brep.outerNotFirst', 2]]);
+    assert.deepEqual(loopsOf(r.model), [OUTER, SMALL]);
+    assert.deepEqual(loopsOf(r.model, 2), given);
+  }
 });
 
 test('coincidentEdges: a lens within LENS_WIDTH whose loop isn\'t in trouble left (cr10 #38898\'s, its edges apart by '

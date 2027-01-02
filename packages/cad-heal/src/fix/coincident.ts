@@ -36,8 +36,9 @@
 // across each other by more than a tight tolerance has no area, while two arcs making a hole leave their vertices in
 // opposite directions and fail MAX_ANGLE (Checking_Fixture #8462's slit, 8 mm long, its sides up to 4.9e-4 apart at a
 // tolerance of 1e-5). The trouble gate still applies. Where the merge removes the loop marked outer and the face keeps
-// others (#8462's slit was the marked one), the remaining loop of largest (u, v) area becomes the outer, moved first
-// in the face's loops, where it clearly is the largest; else the merge is left.
+// others, the remaining loop of largest (u, v) area becomes the outer, where it clearly is the largest; else the
+// merge is left. A face that lost a loop to a merge gets its one outer loop first (Topo's outerFirst: #8462's file
+// marks its slit and its real outer both outer, the slit first).
 //
 // A fix that changes topology (as vertexSplit, vertexOnEdge and poleClose do): rows are added, removed and
 // renumbered. The split uses keep their p-curves, cut at the split (at the edge's parameter where the p-curve runs at
@@ -154,6 +155,8 @@ export class Topo {
   /** Per shell, its faces (rows of f). */
   shellFaces: number[][] = [];
   removedFaces = new Set<number>();
+  /** Faces (rows of f) that lost a loop to an edit (despike's), for outerFirst. */
+  loopsChanged = new Set<number>();
   deadEdges = new Set<number>();
   /** The given model's vertices some edge or vertex loop used. */
   usedBefore = new Set<number>();
@@ -325,10 +328,27 @@ export class Topo {
     }
     for (let f = 0; f < this.f.length; f++) {
       const face = this.f[f]!;
+      const n = face.loops.length;
       face.loops = face.loops.filter((l) => this.l[l]!.kind !== LOOP_KIND.edge || this.l[l]!.coedges.length > 0);
+      if (face.loops.length < n) this.loopsChanged.add(f);
       if (!face.loops.length && !this.removedFaces.has(f)) this.removedFaces.add(f);
     }
     if (!this.uses(e)) this.deadEdges.add(e);
+  }
+
+  /**
+   * Each face that lost a loop to an edit (loopsChanged) with just one loop marked outer: that loop first, as the
+   * model's rules have it (validateBrep's outerNotFirst). A loop removed from the front can leave a face's outer
+   * behind another (Checking_Fixture #8462: its slit and its real outer both marked outer in the file, the slit
+   * first). Faces no edit changed are left as they came, their outer bound where the file put it.
+   */
+  outerFirst(): void {
+    for (const f of this.loopsChanged) {
+      const face = this.f[f]!, outer = face.loops.filter((l) => this.l[l]!.bound === BOUND.outer);
+      if (outer.length === 1 && face.loops[0] !== outer[0]) {
+        face.loops = [outer[0]!, ...face.loops.filter((l) => l !== outer[0])];
+      }
+    }
   }
 
   uses(e: number): number {
@@ -1023,10 +1043,7 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
     }
     const top = areas!.get(best)!, noise = 1e-9 * top;
     if (!(top > 0) || F.loops.some((l) => l !== best && !(areas!.get(l)! < top - noise))) return undefined;
-    // First in the face's loops too: the model's outer bound comes first (validateBrep's outerNotFirst), and the
-    // largest needn't be the one after the removed.
     t.l[best]!.bound = BOUND.outer;
-    F.loops = [best, ...F.loops.filter((l) => l !== best)];
   }
   for (let f = 0; f < t.f.length; f++) {
     if (outer[f] && !t.removedFaces.has(f) && !t.f[f]!.loops.some((l) => t.l[l]!.bound === BOUND.outer)) {
@@ -1049,6 +1066,7 @@ function apply(g: Geometry, params: Params, d: BrepData, p: Pair, s: Stretch, pa
     else back++;
   }
   if (fwd > 1 || back > 1) return undefined;
+  t.outerFirst();
   return { t, merged, dropped, near: [[...t.v[x]!.point] as Vec, [...t.v[p.v]!.point] as Vec] };
 }
 
