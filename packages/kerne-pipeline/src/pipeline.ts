@@ -31,7 +31,7 @@
 // stopped), and nothing is said for a work after its stop. Heavy work here (importing, finding edges) runs on the
 // host's thread, as it runs on the model worker's in the viewer: a server keeps its connections on another.
 
-import { type AppearanceEntry, applyFailing, coded, copyStructure, type Diagnostic, type Mesh, type Part,
+import { type AppearanceEntry, applyFailing, boundScene, coded, copyStructure, type Diagnostic, type Mesh, type Part,
   partInstances, RECORDS_VERSION, type Scene, sha256, type TessellatorInfo } from '@ncotb/cad-scene';
 import { BINARY_EXTENSION, type Blob as FileBlob, isFileProblem, PACKED_EXTENSION, TEXT_EXTENSION,
   writeContainer } from '@ncotb/kerne-file';
@@ -749,6 +749,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       if (cancelled()) return 'cancelled';
       last = { scene, settings };
       st.tree = true;
+      // (Its sphere before it's meshed, as an importer gives a file's scene: what a viewer fits first.)
+      boundScene(scene);
       for (const [i, h] of held) if (scene.parts[i]!.brep) h.model = handOver(scene, i);
       s.emit({ type: 'scene', scene, edgeParts: 0 }, held, (bytes) => { st.sceneBytes = bytes; });
       const emit = (ev: ModelEvent) => {

@@ -90,6 +90,15 @@ test('run: ran, the scene, each part meshed, the end; mesh again reuses the keep
     assert.equal(t1.at(-1), 'done');
     assert.ok(t1.includes('mesh') && t1.includes('files'), t1.join(' '));
     assert.deepEqual(sv.asked.map((a) => a.sha256).sort(), [hs, ht].sort());
+    // The scene's sphere, before any mesh of this run: an estimate (the cube is a B-rep), holding the tetrahedron's
+    // corners (the file's own numbers).
+    const sphere = (sceneOf(sv, first) as unknown as { bounds?: { center: number[]; radius: number; from: string } })
+      .bounds!;
+    assert.equal(sphere.from, 'estimated');
+    for (const v of [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+      assert.ok(Math.hypot(v[0]! - sphere.center[0]!, v[1]! - sphere.center[1]!, v[2]! - sphere.center[2]!)
+        <= sphere.radius * (1 + 1e-9));
+    }
     // ran: both imports ran; the names table a row per import.
     const ran = first.find((e) => e.type === 'ran')!;
     const outcomes = decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as { operation: string;

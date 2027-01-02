@@ -18,7 +18,7 @@ function stream(hold = false) {
     return hash;
   };
   const waiting = new Map<string, () => void>();
-  const posts: string[] = [], transfers: number[] = [];
+  const posts: string[] = [], transfers: number[] = [], rans: unknown[] = [];
   const s = new SceneStream(async (hash) => {
     if (hold) await new Promise<void>((r) => waiting.set(hash, r));
     const b = blobs.get(hash);
@@ -26,6 +26,8 @@ function stream(hold = false) {
     return b.slice();
   }, (m: FromConnection, transfer) => {
     transfers.push(transfer.length);
+    // (As the page gets it: across threads.)
+    if (m.type === 'ran') rans.push(structuredClone(m));
     if (m.type === 'reload') posts.push('reload');
     else if (m.type === 'error') posts.push(`${m.load}:error(${m.code ?? m.message})`);
     else if (m.type === 'edges') posts.push(`${m.load}:edges[${m.positions[0]}]`);
@@ -39,7 +41,7 @@ function stream(hold = false) {
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
   };
-  return { s, posts, transfers, event, said, scene, edges, done, blobs, settle,
+  return { s, posts, transfers, rans, put, event, said, scene, edges, done, blobs, settle,
     release: async (hash: string) => { waiting.get(hash)!(); await settle(); },
     /** An open's whole load, as work 1: importing, the scene, a part's edges, the end. */
     opened: (between = () => {}) => {
@@ -452,4 +454,136 @@ test('the connection: a load told to its end is kept through a welcome where the
   await x.s.idle();
   x.s.message({ type: 'welcome', client: 'c', user: 'u', seq: 3, events: joined });
   assert.equal(x.s.keep(), false);
+});
+
+test('the connection: a run\'s scene takes the last one\'s place with no load again asked; a load is told it alone',
+  async () => {
+    const t = stream();
+    // The first run: nothing to tell until the page loads, then the scene from its start.
+    t.event({ type: 'began', work: 1, kind: 'run' });
+    t.said(1, t.scene());
+    t.said(1, t.edges(3));
+    t.s.load(7);
+    t.said(1, t.done());
+    t.event({ type: 'ended', work: 1, outcome: 'done' });
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['7:scene', '7:edges[3]', '7:done']);
+    // Another run: no load again asked, the load before told nothing of it; a new load is told the new scene alone.
+    t.event({ type: 'began', work: 2, kind: 'run' });
+    t.said(2, t.scene());
+    t.said(2, t.edges(5));
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), []);
+    t.s.load(8);
+    t.said(2, t.done());
+    t.event({ type: 'ended', work: 2, outcome: 'done' });
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['8:scene', '8:edges[5]', '8:done']);
+    // A load of a file is the same.
+    t.event({ type: 'began', work: 3, kind: 'load' });
+    t.s.load(9);
+    t.said(3, t.scene());
+    t.said(3, t.done());
+    t.event({ type: 'ended', work: 3, outcome: 'done' });
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['9:scene', '9:done']);
+  });
+
+test('the connection: a run that ends with no scene said leaves the scene before it, told to the next load',
+  async () => {
+    const t = stream();
+    t.event({ type: 'began', work: 1, kind: 'run' });
+    t.said(1, t.scene());
+    t.said(1, t.edges(3));
+    t.said(1, t.done());
+    t.event({ type: 'ended', work: 1, outcome: 'done' });
+    // Failed before its scene: the load asked for it is told the failure; the next is told the scene before.
+    t.event({ type: 'began', work: 2, kind: 'run' });
+    t.s.load(7);
+    t.said(2, { type: 'importing', progress: { phase: 'parse' } });
+    t.event({ type: 'ended', work: 2, outcome: 'failed', detail: { error: 'no source', code: 'sourceMissing' } });
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['7:importing', '7:error(sourceMissing)']);
+    t.s.load(8);
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['8:scene', '8:edges[3]', '8:done']);
+    // Stopped by the run that takes its place, which is stopped too, its end said after the next began: the scene
+    // is still the first's, until a run says one.
+    t.event({ type: 'began', work: 3, kind: 'run' });
+    t.event({ type: 'began', work: 4, kind: 'run' });
+    t.event({ type: 'ended', work: 3, outcome: 'cancelled' });
+    t.s.load(9);
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), []);
+    t.event({ type: 'ended', work: 4, outcome: 'cancelled' });
+    t.s.load(10);
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['10:scene', '10:edges[3]', '10:done']);
+    // A run that said its scene and then failed: the new scene is the scene.
+    t.event({ type: 'began', work: 5, kind: 'run' });
+    t.said(5, t.scene());
+    t.said(5, t.edges(6));
+    t.event({ type: 'ended', work: 5, outcome: 'failed', detail: { error: 'a part failed' } });
+    t.s.load(11);
+    await t.settle();
+    assert.deepEqual(t.posts.splice(0), ['11:scene', '11:edges[6]', '11:error(a part failed)']);
+  });
+
+test('the connection: meshing again is a run where the scene is a run\'s (it said `ran`), a load again where it is '
+  + 'an open\'s', async () => {
+  const t = stream();
+  t.event({ type: 'began', work: 1, kind: 'run' });
+  t.said(1, { type: 'ran', outcomes: 'x', names: 'y', notes: 'z' } as unknown as WorkEvent);
+  t.said(1, t.scene());
+  t.said(1, t.done());
+  t.event({ type: 'ended', work: 1, outcome: 'done' });
+  t.s.load(7);
+  await t.settle();
+  t.posts.splice(0);
+  t.event({ type: 'began', work: 2, kind: 'mesh' });
+  await t.settle();
+  assert.deepEqual(t.posts.splice(0), []);
+  // An open's scene after it: meshing again asks the page to load again, as it did.
+  t.opened();
+  t.s.load(8);
+  await t.settle();
+  t.posts.splice(0);
+  t.event({ type: 'began', work: 3, kind: 'mesh' });
+  await t.settle();
+  assert.deepEqual(t.posts.splice(0), ['reload']);
+});
+
+test('the connection: a load still going when a run begins is told nothing of the run; an open ends a run\'s claim '
+  + 'on the scene before it', async () => {
+  const t = stream();
+  t.event({ type: 'began', work: 1, kind: 'run' });
+  t.s.load(7);
+  t.said(1, t.scene());
+  await t.settle();
+  t.event({ type: 'began', work: 2, kind: 'run' });
+  t.said(2, t.scene());
+  t.said(2, t.edges(4));
+  await t.settle();
+  assert.deepEqual(t.posts.splice(0), ['7:scene']);
+  // A run under way, no scene said; then a source opened; then the run's end: the scene is the open's.
+  t.event({ type: 'began', work: 3, kind: 'run' });
+  t.opened();
+  t.event({ type: 'ended', work: 3, outcome: 'cancelled' });
+  t.s.load(8);
+  await t.settle();
+  assert.deepEqual(t.posts.splice(0), ['8:importing', '8:scene', '8:edges[3]', '8:done']);
+});
+
+test('the connection: a run\'s names reach the page as their rows, before its scene', async () => {
+  const t = stream();
+  t.event({ type: 'began', work: 1, kind: 'run' });
+  t.said(1, { type: 'ran', outcomes: t.put([]), names: t.put([['a1', 0, 4], ['b2', 3, 9]]), notes: t.put([]) });
+  t.said(1, t.scene());
+  t.said(1, t.done());
+  t.event({ type: 'ended', work: 1, outcome: 'done' });
+  t.s.load(3);
+  await t.settle();
+  assert.deepEqual(t.posts, ['3:ran', '3:scene', '3:done']);
+  assert.deepEqual(t.rans, [{ type: 'ran', load: 3, outcomes: [], notes: [],
+    names: [['a1', { offset: 0, limit: 4 }], ['b2', { offset: 3, limit: 9 }]] }]);
 });

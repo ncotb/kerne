@@ -62,6 +62,8 @@ import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
 import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
+import { Names } from '@ncotb/kerne-optree/text';
+import type { ClientHeld } from '@ncotb/kerne-pipeline/client-events';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -261,6 +263,9 @@ function dispose(root: THREE.Object3D): void {
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
   });
 }
+
+/** The events of an optree's run that draw nothing (kerne-pipeline's client-events); `ran` gives its names. */
+const RUN_EVENTS: ReadonlySet<string> = new Set(['tree', 'ran', 'saved']);
 
 export class Viewer {
   readonly renderer: THREE.WebGLRenderer;
@@ -1489,6 +1494,7 @@ export class Viewer {
     this.hovered = '';
     this.root = root;
     this.nodes = new NodeModel(root, looks);
+    this.nodes.setNames(this.runNames);
     this.nodes.setMeshMadeEdges(this.render.meshEdges);
     this.nodes.loadingParts = () => ({ parts: this.pending, healing: this.unhealed, version: this.pendingVersion });
     this.triangleEdgesOverridden = false;
@@ -1873,8 +1879,12 @@ export class Viewer {
     return this.worker;
   }
 
+  /** The names of the run whose scene this load shows (its `ran`, said before its scene); none: no run's. */
+  private runNames: Names | undefined;
+
   private async loadModel(src: Source, format: Format, gen: number, keep: boolean): Promise<void> {
     // (Another scene: the last's models, and any still coming, are dropped with it.)
+    this.runNames = undefined;
     this.modelsTo.clear();
     this.modelsEarly.clear();
     this.modelWants.clear();
@@ -1940,6 +1950,13 @@ export class Viewer {
           if (model) progress();
           continue;
         }
+        // (An optree's run says its tree, its operations' outcomes and the names they made before its scene, and a
+        // save its end: the session's and the tree panel's, nothing to draw.)
+        if (RUN_EVENTS.has((ev as { type: string }).type)) {
+          const ran = ev as unknown as FromConnection;
+          if (ran.type === 'ran') this.runNames = new Names(ran.names);
+          continue;
+        }
         if (ev.type === 'importing') {
           // STEP's phases (a large file said only "importing" for seconds).
           this.tell(`${importing}: ${importPhase(ev.progress)}...`, { phase: 'importing', step: ev.progress.phase,
@@ -1995,6 +2012,25 @@ export class Viewer {
             }
           }
           this.shown = gen;
+          // A run's parts that had their meshes already (the server's keep), for which no mesh, held or files event
+          // comes: each as those events would leave it (its measures, its file meshes' facts and the one drawn, the
+          // edges found on it, its model to fetch when read), and done.
+          const had = (ev as { held?: Map<number, ClientHeld> }).held;
+          for (const [part, h] of had ?? []) {
+            const p = scene.parts[part];
+            if (!p) continue;
+            if (h.measures) p.measures = h.measures;
+            const drawn = h.facts ? this.filesCame(graph, { type: 'files', part, meshes: h.facts,
+              ...(h.drawn !== undefined ? { drawn: h.drawn } : {}),
+              ...(h.foundEdges ? { foundEdges: h.foundEdges } : {}) }) : undefined;
+            if (drawn) added(part, drawn);
+            else if (h.foundEdges && graph.setFoundEdges(part, h.foundEdges).length) edgesAdded(part);
+            if (h.modelBlob && this.modelWants.named(gen, part, h.modelBlob)) this.wantModel(gen, part);
+            if (p.brep && graph.placements.has(part)) {
+              model.parts!.done++;
+              this.partDone(part);
+            }
+          }
           progress();
         } else if (ev.type === 'mesh') {
           const mesh = ev.mesh;

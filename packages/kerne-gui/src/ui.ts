@@ -62,6 +62,9 @@ import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, typ
 import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutcome,
   type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
+import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
+import { printValue, str } from '@ncotb/kerne-optree/text';
+import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from './tree-files.ts';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
@@ -142,6 +145,19 @@ export interface Ui {
    * `subtree` as openUrl's.
    */
   openFiles(files: File[], read?: Source, subtree?: string): Promise<Record<string, unknown>>;
+  /**
+   * The optree's file actions, where the viewer is its own server's client (`?pipeline=1`): `fresh`, an empty scene
+   * in place of everything; `add`, a model's files imported into the scene as it is; `load`, a saved scene's files
+   * (a packed file, or a text with its binary) in place of everything; `save`, the scene's files made, named, not
+   * written anywhere. All but `save` resolve as openUrl does.
+   */
+  scenes?: {
+    fresh(): Promise<Record<string, unknown>>;
+    add(files: File[]): Promise<Record<string, unknown>>;
+    load(files: File[]): Promise<Record<string, unknown>>;
+    save(request: { name: string; form: 'packed' | 'pair'; meshes?: boolean }):
+      Promise<{ name: string; bytes: Uint8Array }[]>;
+  };
   /** The current model's URL, if it came from one. */
   currentUrl(): string | undefined;
   /** Settles once the tree, the highlight and the restored state have caught up with the meshes that arrived. */
@@ -356,7 +372,7 @@ function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
 
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement,
-  client?: Worker): Ui {
+  client?: Worker, alone = false): Ui {
   installControlKeys();
   const gui = new GUI({ title: `kerne ${VERSION}`.trim() });
   // The settings (File's Settings...): a lil-gui of their own, not placed on the page (the dialog shows it), its
@@ -1000,6 +1016,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openUrl = (url: string, fetched?: Source, subtree?: string) => {
     lastUrl = url;
     hooks.onEvent?.({ type: 'load', url, ...(subtree ? { subtree } : {}) });
+    if (alone) return importAlone(async () => fetched ?? fromUrl(url), urlName(url));
     // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
     return open(async () => {
       const src = fetched ?? await fromUrl(url);
@@ -1008,15 +1025,31 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
 
   const file = gui.addFolder('File');
-  file.add({ open: async () => {
-    let files: File[];
+  /** The files picked, or none where the picker failed (said). */
+  const pickedFiles = async (): Promise<File[]> => {
     try {
-      files = await pickFiles();
+      return await pickFiles();
     } catch (e) {
-      return failed('a file', e);
+      failed('a file', e);
+      return [];
     }
-    return remote ? uploadFiles(files) : openFiles(files);
-  } }, 'open').name('Open file...');
+  };
+  if (alone) {
+    // The scene as a file of kerne's own: New, Load..., Save, Save As...; Import... adds a model to it.
+    file.add({ fresh: async () => { if (await mayLeave('A new scene')) await scenes.fresh(); } }, 'fresh').name('New');
+    file.add({ loadScene: async () => {
+      if (!await mayLeave('Loading another')) return;
+      const files = await pickedFiles();
+      if (files.length) await scenes.load(files);
+    } }, 'loadScene').name('Load...');
+    file.add({ saveScene: () => saveScene(false) }, 'saveScene').name('Save');
+    file.add({ saveSceneAs: () => saveScene(true) }, 'saveSceneAs').name('Save As...');
+  }
+  file.add({ open: async () => {
+    const files = await pickedFiles();
+    if (!files.length && alone) return;
+    return alone ? scenes.add(files) : remote ? uploadFiles(files) : openFiles(files);
+  } }, 'open').name(alone ? 'Import...' : 'Open file...');
   // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
   // file picked.
   let lastFileSubtree = '';
@@ -1039,7 +1072,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
-    if (remote) return loadFromServer();
+    if (remote && !alone) return loadFromServer();
     let subtree = lastSubtree;
     const typed = await askUrl({ value: lastTyped || lastUrl,
       content: demoPicker(catalogUrl(), viewer.settings.profile),
@@ -1047,7 +1080,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!typed) return;
     [lastTyped, lastSubtree] = [typed, subtree];
     const url = typedUrl(typed);
-    if (url) await openUrl(url, undefined, subtree || undefined);
+    // (Added to the scene, as Import... adds a file.)
+    if (url && alone) {
+      lastUrl = url;
+      hooks.onEvent?.({ type: 'load', url });
+      await importAlone(() => fromUrl(url), urlName(url), true);
+    } else if (url) await openUrl(url, undefined, subtree || undefined);
     else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
@@ -1467,9 +1505,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // A client's appearance overrides are in two layers (override-layers.ts): the session's, everyone's, and the
   // page's own over them, which the node model shows merged. A change is the page's own unless it's made by
   // Override Appearance... with its Shared box on (`shareBox`; `sharing` while such a change is made): then it's
-  // the session's, set to what the page shows of the node, and the page's own override of it is let go.
-  const own = remote ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined)
-    : undefined;
+  // the session's, set to what the page shows of the node, and the page's own override of it is let go. (Not a
+  // viewer that is its own server's only client: every override is its session's, so its scene's file has them.)
+  const own = remote && !alone
+    ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined) : undefined;
   const shareBox = { on: false };
   let sharing = false;
   /** What nodes show, by path: the session's override, with the page's own over it where it's a client. */
@@ -1489,6 +1528,161 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       ? f.path.split('/').pop()! : typeof f?.name === 'string' ? f.name : '')).filter(Boolean);
     return { name: names.find((n) => formatOf(n)) ?? names[0] ?? 'model', size: 0, sha256: '', remote: source,
       ...(typeof s.subtree === 'string' ? { subtree: s.subtree } : {}) };
+  };
+  // A viewer working alone as the client of its own server (`alone`; local-server-worker.ts): its scene is an
+  // optree's, opened when the session says a run of it began; the files it was given are kept for its server's asks
+  // (a picked file read again when asked, an address fetched again, else the bytes): an import's source by its
+  // SHA-256, a file of kerne's own to load by a key of the page's (`fileRef`).
+  const given = new Map<string, () => Promise<Uint8Array>>();
+  let refs = 0;
+  /** A picked file as a `load` names it, the page's server's to ask for. */
+  const fileRef = (f: File): Json => {
+    const key = `file:${++refs}`;
+    given.set(key, async () => new Uint8Array(await f.arrayBuffer()));
+    return { name: f.name, key };
+  };
+  const treeSource = (): Source => ({ name: 'scene', size: 0, sha256: '', remote: { tree: true } });
+  // (Resolved once the page has joined its server's session: a link's model is asked for before that.)
+  let joinedNow!: () => void;
+  const hasJoined = new Promise<void>((resolve) => (joinedNow = resolve));
+  // (Those waiting for the scene an import of theirs makes: told the open's report, or its failure's.)
+  let treeWaiters: ((r: Record<string, unknown>) => void)[] = [];
+  const openTree = () => {
+    const src = treeSource(), waiting = treeWaiters;
+    treeWaiters = [];
+    reopening = src;
+    awaiting = true;
+    void open(async () => src, src.name, !!panel?.model, { fresh: true, off: [] })
+      .then((r) => {
+        // (One that another run's scene took the place of: its waiters are that one's.)
+        if (r.superseded) treeWaiters = waiting.concat(treeWaiters);
+        else for (const f of waiting) f(r);
+      });
+  };
+  /**
+   * A source read (fromFiles, fromUrl) made the scene: a new optree with its import alone, or with `add` the optree
+   * as it is with its import added. Resolves as an open does, with the report of the scene's showing.
+   */
+  const importAlone = (get: () => Promise<Source | undefined>, what: string, add = false):
+    Promise<Record<string, unknown>> => (opening = importedAlone(get, what, add));
+  const importedAlone = async (get: () => Promise<Source | undefined>, what: string, add: boolean):
+    Promise<Record<string, unknown>> => {
+    say(`reading ${what}...`);
+    try {
+      const src = await get();
+      if (!src) {
+        throw new OpenError('noModel', `no model among the files (${Object.values(INPUT_FORMATS)
+          .flatMap((f) => f.extensions).join(', ')})`);
+      }
+      const bytes = src.bytes, file = src.file, url = src.url;
+      given.set(src.sha256, file ? async () => new Uint8Array(await file.arrayBuffer())
+        : url ? async () => new Uint8Array(await (await fetch(url)).arrayBuffer())
+          : async () => new Uint8Array(bytes!.slice(0)));
+      await hasJoined;
+      const line = `import a ${printValue(str(src.name))} ${url ? `url=${printValue(str(url))} ` : ''}`
+        + `size=${src.size} sha256=${src.sha256}`;
+      const fresh = add || session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
+      if (!fresh || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
+        throw new Error('the viewer\'s own server can\'t be reached');
+      }
+      return await new Promise((resolve) => treeWaiters.push(resolve));
+    } catch (e) {
+      failed(what, e);
+      report({ error: (e as Error).message, errorCode: openErrorCode(e) });
+      return { error: (e as Error).message };
+    }
+  };
+  /** A command that makes the scene again (`new`, `load`), sent: resolves as an open does, once its scene shows. */
+  const sceneCommand = (command: Command): Promise<Record<string, unknown>> => (opening = (async () => {
+    await hasJoined;
+    if (!session.send(command)) return { error: 'the viewer\'s own server can\'t be reached' };
+    return new Promise<Record<string, unknown>>((resolve) => treeWaiters.push(resolve));
+  })());
+  let treeSaving: { id: number; work?: number; resolve(end: { outcome: WorkOutcome; detail?: Json }): void;
+    reject(e: Error): void } | undefined;
+  /** The optree saved by the page's server: its files, named, as the request's form has them. */
+  const saveTree = async (request: { name: string; form: 'packed' | 'pair'; meshes?: boolean }):
+    Promise<{ name: string; bytes: Uint8Array }[]> => {
+    const { outcome, detail } = await new Promise<{ outcome: WorkOutcome; detail?: Json }>((resolve, reject) => {
+      if (treeSaving) return reject(new Error('another save is being made'));
+      const id = remote!.post({ type: 'save', request: { ...request, file: { name: request.name,
+        form: request.form } } });
+      if (!id) return reject(new Error('the viewer\'s own server can\'t be reached'));
+      treeSaving = { id, resolve, reject };
+    });
+    const d = (detail ?? {}) as { blob?: string; name?: string; second?: { blob: string; name: string };
+      notes?: string; error?: string };
+    // (What it noted is taken too, so the server lets it go.)
+    const notes = d.notes ? await taken(d.notes) : undefined;
+    if (outcome !== 'done' || !d.blob || !d.name) throw new Error(d.error ?? `the save ${outcome === 'cancelled'
+      ? 'was stopped' : 'failed'}`);
+    const files: { name: string; bytes: Uint8Array }[] = [];
+    for (const f of [{ blob: d.blob, name: d.name }, ...(d.second ? [d.second] : [])]) {
+      const bytes = await taken(f.blob);
+      if (!bytes) throw new Error(`${f.name} wasn't kept`);
+      files.push({ name: f.name, bytes });
+    }
+    const noted = notes ? (decodeBlob(notes) as unknown[]).length : 0;
+    say(`${files.map((f) => f.name).join(', ')}: made${noted ? ` (${noted} ${noted === 1 ? 'note' : 'notes'})` : ''}`);
+    return files;
+  };
+  // The page's title names the scene's file and marks unsaved changes.
+  const appTitle = document.title;
+  const retitle = () => {
+    const title = pageTitle(appTitle, session.shared.file, session.shared.unsaved);
+    if (document.title !== title) document.title = title;
+  };
+  /** Whether what isn't saved may go: asked where there is any. */
+  const mayLeave = async (what: string): Promise<boolean> => {
+    if (!session.shared.unsaved) return true;
+    const r = await showDialog({ key: 'unsaved', title: 'Unsaved changes', body: ['The scene has changes that aren\'t '
+      + `saved. ${what} discards them.`],
+    buttons: [{ label: 'Discard them', value: 'go' }, { label: 'Cancel', value: 'cancel', primary: true }] });
+    return r.button === 'go';
+  };
+  /** The optree's file actions (File's, where the viewer is its own server's client). */
+  const scenes = {
+    fresh: () => sceneCommand({ type: 'new' }),
+    add: (files: File[]) => importAlone(() => fromFiles(files), files.map((f) => f.name).join(', '), true),
+    load: async (files: File[]): Promise<Record<string, unknown>> => {
+      const ours = treeFiles(files);
+      if (!ours) {
+        const e = new OpenError('noModel', `a saved scene is one ${PACKED} file, or a ${TEXT} file with its ${BINARY}`);
+        failed(files.map((f) => f.name).join(', ') || 'a saved scene', e);
+        return { error: e.message };
+      }
+      return sceneCommand({ type: 'load', file: 'packed' in ours ? fileRef(ours.packed)
+        : { text: fileRef(ours.text), ...(ours.binary ? { binary: fileRef(ours.binary) } : {}) } });
+    },
+    save: saveTree,
+  };
+  /** Save (`ask`: Save As...): where asked first, while the click still allows a save dialog; then made and written. */
+  const saveScene = async (ask: boolean) => {
+    const last = fileOf(session.shared.file);
+    let name = last?.name || 'scene', form: 'packed' | 'pair' = last?.form ?? 'packed';
+    if (ask || last === undefined) {
+      const r = await showDialog({ key: 'saveScene', title: 'Save Scene', body: ['One file holds everything '
+        + `(${PACKED}). A pair is the operations as text (${TEXT}), for version control, and the binary beside it `
+        + `(${BINARY}).`], input: { label: 'Name', value: name, placeholder: 'scene' },
+      buttons: [{ label: `One file (${PACKED})`, value: 'packed', primary: true },
+        { label: `Text and binary (${TEXT}, ${BINARY})`, value: 'pair' }, { label: 'Cancel', value: 'cancel' }] });
+      if (r.button !== 'packed' && r.button !== 'pair') return;
+      [name, form] = [baseName(r.input?.trim() || name), r.button];
+    }
+    try {
+      const targets = [];
+      for (const n of savedNames(name, form)) {
+        const t = await saveTarget(n);
+        if (!t) return say(`${n}: not saved`);
+        targets.push(t);
+      }
+      say(`saving ${name}...`);
+      const files = await saveTree({ name, form });
+      for (let i = 0; i < files.length && i < targets.length; i++) await targets[i]!.write([files[i]!.bytes.slice()]);
+      say(`${files.map((f) => f.name).join(', ')}: ${targets[0]!.how}`);
+    } catch (e) {
+      failed(`saving ${name}`, e);
+    }
   };
   // A client's Save original...: the open source's file of the model's name as its server has it now
   // (`GET source/<n>`), which says by a header whether it's still what the open read.
@@ -1513,8 +1707,21 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (!id) return reject(new Error('the server can\'t be reached'));
       exporting = { id, tell, resolve, reject };
     });
+  const taking = new Map<number, (bytes: Uint8Array | undefined) => void>();
+  let takes = 0;
+  /** A blob an end named, taken from the page's own server, once; undefined where it wasn't kept. */
+  const taken = (hash: string) => new Promise<Uint8Array | undefined>((resolve) => {
+    const n = ++takes;
+    taking.set(n, resolve);
+    client!.postMessage({ type: 'take', n, hash } satisfies ToConnection);
+  });
   const exported = async (outcome: string, d: ExportEnd): Promise<Exported> => {
     const bytes = async (path: string) => {
+      if (alone) {
+        const got = await taken(path.split('/').pop()!);
+        if (!got) throw new Error('the export wasn\'t kept');
+        return got;
+      }
       const r = await fetch(new URL(path, document.baseURI));
       if (!r.ok) throw new Error(`the server didn't give the export (${r.status})`);
       return new Uint8Array(await r.arrayBuffer());
@@ -2313,6 +2520,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         void open(async () => src, src.name);
       }
     }
+    // A run of the optree begun (an edit's, a load's; meshing again, where the scene is a run's): its scene opened.
+    if (remote && ev.type === 'began' && (ev.kind === 'run' || ev.kind === 'load'
+      || (ev.kind === 'mesh' && session.shared.ran !== undefined))) openTree();
+    if (alone) retitle();
     if (remote && ev.stacks) stepControls();
     if (remote && detecting) {
       const x = detecting;
@@ -2325,6 +2536,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           ? { text: `Detected edges on ${n} ${x.parts === 1 ? 'part' : 'parts'}.`, outcome: 'detected', parts: x.parts }
           : { text: `Stopped after ${n} parts.`, outcome: 'stopped', parts: x.parts,
             ...(ev.outcome === 'failed' ? { error: true } : {}) });
+      }
+    }
+    if (remote && treeSaving) {
+      const x = treeSaving;
+      if (ev.type === 'began' && ev.kind === 'save' && ev.by?.client === remote.client) x.work ??= ev.work;
+      else if (ev.type === 'ended' && ev.work === x.work) {
+        treeSaving = undefined;
+        x.resolve({ outcome: ev.outcome, ...(ev.detail !== undefined ? { detail: ev.detail } : {}) });
       }
     }
     if (remote && exporting) {
@@ -2387,7 +2606,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
       else if (m.type === 'reload') void meshAgain(undefined, false, true);
       else if (m.type === 'measured') measured = m.measure;
-      else if (m.type === 'kept') {
+      else if (m.type === 'blob') {
+        taking.get(m.n)?.(m.bytes);
+        taking.delete(m.n);
+      } else if (m.type === 'source' || m.type === 'read') {
+        // The page's own server asks for a file it was given: an import's source by its hash; none where it has none.
+        const { id } = m;
+        const key = m.type === 'source' ? m.named.sha256 : String((m.file as { key?: unknown } | null)?.key);
+        const get = given.get(key);
+        const name = m.type === 'source' ? m.named.name : String((m.file as { name?: unknown } | null)?.name ?? '');
+        void (async () => {
+          try {
+            const bytes = await get?.();
+            client.postMessage({ type: 'file', id, name, ...(bytes ? { bytes } : {}) } satisfies ToConnection,
+              bytes ? [bytes.buffer as ArrayBuffer] : []);
+          } catch (e) {
+            client.postMessage({ type: 'file', id, error: crossed(e) } satisfies ToConnection);
+          }
+        })();
+      } else if (m.type === 'kept') {
         if (m.n === keeps) keeping?.(m.ok);
         keeping = undefined;
       } else if (m.type === 'synced') {
@@ -2400,6 +2637,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     let keeps = 0, keeping: ((ok: boolean) => void) | undefined;
     remote.onJoined = (shared, sameScene) => {
       joins++;
+      joinedNow();
+      if (alone) retitle();
       selectAsked.clear();
       // (An export asked before the connection was lost: its end won't be told.)
       exporting?.reject(new Error('the connection was lost'));
@@ -2436,7 +2675,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           };
           client.postMessage({ type: 'keep', n: ++keeps } satisfies ToConnection);
         } else reopen();
-      }
+      } else if (shared.scene !== undefined) openTree();
     };
     // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
     // A server that answers but asks for a login (started again: its logins are kept in memory) never takes the
@@ -2462,11 +2701,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (exporting?.id === id) {
         exporting.reject(new Error(refusal.message));
         exporting = undefined;
+      } else if (treeSaving?.id === id) {
+        treeSaving.reject(new Error(refusal.message));
+        treeSaving = undefined;
       } else if (detecting?.id === id) {
         detectionEnded({ text: `The server refused it: ${refusal.message}`, error: true, outcome: 'stopped' });
-      } else say(`the server refused it: ${refusal.message}`, true);
+      } else {
+        say(`the server refused it: ${refusal.message}`, true);
+        for (const f of treeWaiters.splice(0)) f({ error: refusal.message });
+      }
     };
-    client.postMessage({ type: 'connect', base: document.baseURI } satisfies ToConnection);
+    client.postMessage((alone ? { type: 'local', settings: plain(settings), detection: plain(viewer.edgeDetection),
+      defaults: { ...settings }, workers: viewer.workerCount() }
+      : { type: 'connect', base: document.baseURI }) satisfies ToConnection);
   }
   /** The server's roots (a session's client's): what `GET roots` lists. */
   const serverRoots = async (): Promise<ServerRoot[]> => {
@@ -2736,6 +2983,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
       'Selected', meshes) : []),
     openUrl,
+    ...(alone ? { scenes } : {}),
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,
     refreshed: () => refreshed,
@@ -2968,7 +3216,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
   const leaving = { confirm: !check };
   const confirmControl = interaction.add(leaving, 'confirm').name('Confirm before leaving');
-  installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
+  // (A scene of the viewer's own server: what would be lost is what isn't saved.)
+  installBack({ confirm: () => leaving.confirm, hasModel: () => alone ? session.shared.unsaved : !!viewer.model,
     askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
       body: ['Going back leaves this page: the model and what you did with it here go with it.'],
       buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
@@ -3174,7 +3423,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } catch {
         // (As dropped.)
       }
-      await (remote ? uploadFiles(files) : openFiles(files));
+      // (A scene's own files are loaded, asking first where changes would go; a model's are added to the scene.)
+      if (alone && treeFiles(files)) {
+        if (await mayLeave('Loading another')) await scenes.load(files);
+      } else await (alone ? scenes.add(files) : remote ? uploadFiles(files) : openFiles(files));
     })();
   });
 

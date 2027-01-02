@@ -215,6 +215,34 @@ Steps 1 and 2 need nothing from the others and can start together; 3 and 4 follo
 
 Then the server (`kerne-cli serve`): `checkLoad`, `WorkHost.source` over its roots and uploads, a way for a client to learn a server-side file's size and hash for an import line, and what it keeps for `Session.trees()`. That is step 6's, with `convert` and `run`.
 
+## Step 7 in detail
+
+**Decided (the user, 2027-01-01): the viewer working alone runs the same pipeline a server does, in a worker, and the page is its client.** Not taken: the page's own load path kept, with an executor, mesh reuse, save and load of its own beside it (today's memory and speed untouched, each step smaller; but run, load and save built and tested twice, and the two modes free to drift apart). The page's own load path (`model-worker.ts`, `LocalSession`) stays, chosen by a switch, until the new one is measured against it on large models (memory held, time to the first mesh and to the last); it goes in step 10.
+
+**The threads of a viewer working alone:**
+
+- **The page:** the session's client (`remote-session.ts`'s `Replica`, as under a server) and the viewer. It holds the files it was given (a picked or dropped file by its name, size and hash; an address) and answers the server's asks for their bytes.
+- **The local server, a worker in the connection worker's place:** kerne-session's `Session` with the page its one client, the blobs by hash, the loop that starts and stops work, and `connection.ts`'s `SceneStream`, fed the session's events as under a server, its blobs taken from the store beside it. It says to the page what the connection worker says (`FromConnection`), so the viewer knows no difference. It does no heavy work: a command is answered while a model is imported.
+- **The pipeline worker:** `createPipeline` with the viewer's tessellation pool (its workers nested, as the model worker's are), behind the messages `worker-pipeline.ts` already defines (each blob hashed there and transferred; a read and a source answered with bytes transferred), which move to a module without Node so both hosts share them.
+
+**What the page must learn, alone or under a server:**
+
+- The work kinds `run` and `load` make a scene's meshes (`SceneStream`); `tree`, `edited`, `ran` and `saved` reach the session's client; a run's names table turns stable names into the tree's nodes and back.
+- Selection and overrides keyed by stable names (`a1.3/a1.57`, then a detail's path) in place of tree paths, in the node model (`pathOf`, `find`), links and states.
+- File: New, Load..., Save, Save As..., Import... with its dialog; the old actions gone once the switch is.
+
+**To measure before the old path goes:** the blobs are a second copy of every mesh (encoded, beside the page's decoded arrays), and the pipeline keeps a third (its mesh keep, which is what lets a run mesh only what lacks a mesh). The old path holds one, lent between the page and the worker. Ways to get back to one or two, to choose by the numbers: the store giving a mesh's bytes away once told (made again from the keep if asked again), the keep holding the encoded bytes in place of the arrays, or meshes lent as now.
+
+**First numbers** (2027-01-01, `kerne-gui shot` with and without `?pipeline=1`, back to back, Apple M4, low power mode off, load about 5, so rough): the same parts, faces, meshes, triangles and warnings either way. petc-heater (17 parts, 159k triangles) 11 s and 11 s; so101-arm (85 parts, 1.2M triangles) 37 s the old way, 40 s the new. What differs in kind: the old path shows the scene after the import (1.8 s for so101-arm) and heals and meshes part by part in view; a run heals inside its import, so nothing is shown until every part is healed (25 s).
+
+**Memory** (2027-01-01, same host, load about 5; headless Chrome's whole process tree, resident, sampled every 250 ms; so101-arm, two runs each way, alternating): the old path's peak 3,389 and 3,453 MiB, settled 2,746 and 2,918; the new path's peak 3,327 and 3,443, settled 2,750 and 2,953 (an empty page about 460). No difference beyond the runs' own spread at this size; a model of tens of millions of triangles is still to be measured.
+
+**Built so far** (all under `?pipeline=1`): the messages (`pipeline-port.ts`, `pipeline-serve.ts`); the local server (`local-server.ts`) and the two workers; the stream taking a run's scene in the last one's place and handing the page the run's names; a node's key its placements' stable names (`NodeModel.setNames`), so overrides, the selection and links name nodes as the text does (a tree path in a link still finds its node); a link's model or a `cadViewer` load a new tree with its import alone; File's New, Load..., Save, Save As... (one dialog: the name, packed or a pair) and Import... (files added to the scene), and `cadViewer.scenes` for them; Load Demo or URL... and dropped models added to the scene too, a dropped scene file loaded (asking first where changes would go); the page's title the file's name, marked where changes aren't saved, and closing or reloading the page asking only then; every override the session's, so the file has them; a run's parts that had their meshes already done at its scene (measures, facts, found edges, models). A run's scene has its sphere (kerne-pipeline), so the camera fits as an open's: as1's picture is the old path's, byte for byte. Tried in a real page: save packed and as a pair, new, load of each, an override through the file, a second import, the title's mark, a dropped scene file and a dropped model.
+
+**Not yet:** the Import dialog (a URL or demo, what to take, where it goes, the importers' options, Keep the original); Save writing in place (it asks where each time); the old actions' removal; the workers' count and the device's limits as settings of the pipeline; `.gltf` files' buffers beside them; nothing shown until every part is healed; memory on a model of tens of millions of triangles; the browser check's cases for all of this (step 10).
+
+**Order:** the messages moved out of Node's module (kerne-pipeline); the local server as a class tested in Node with a pipeline of its own; the two workers and the switch; the stream and the client's new events; stable names in the node model; the File actions; links and drops. kerne-cli's serve learns `load`, `save`, `new` and `edit` in step 6, which the viewer under a server waits for.
+
 ## Not in this plan
 
 - A manipulator in the view for moving parts; dragging in the scene tree to reparent.

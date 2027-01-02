@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
 import { BrepBuilder } from '@ncotb/cad-brep';
-import type { Scene } from '@ncotb/cad-scene';
+import { type Scene, sceneNodes } from '@ncotb/cad-scene';
+import { Names } from '@ncotb/kerne-optree/text';
 import { itemsOf, MESH_MADE_EDGES, rangeOf } from '../src/items.ts';
 import { NodeModel } from '../src/model.ts';
 import { MESH_MADE_COLOR, SceneGraph } from '../src/scene-graph.ts';
@@ -933,3 +934,59 @@ test("a mesh-only part's lines and points: a node an id, whatever the polylines 
   assert.equal(index(lines), '3,4');
   assert.equal(index(dots), '1');
 });
+
+test('an optree\'s scene: a node\'s path is its key by stable names, found again by it; tree paths without names',
+  () => {
+    // Scene ids as a run gives them, in sceneNodes' order from 1; one operation made 1..limit-1, another the rest.
+    const s = scene();
+    let next = 0;
+    for (const { node } of sceneNodes(s)) node.id = ++next;
+    const graph = new SceneGraph(s, 'model');
+    graph.addMesh(0, plate());
+    const model = new NodeModel(graph.root, graph);
+    const [asm] = model.roots, [left, sub] = model.children(asm!), [platePart] = model.children(left!);
+    const tree = [asm!, left!, sub!, platePart!].map((i) => model.pathOf(i));
+    assert.deepEqual(tree, ['asm', 'asm/left', 'asm/sub', 'asm/left/plate']);
+    const idOf = (i: number) => model.nodes[i]!.object!.userData.id as number;
+    const ids = [asm!, left!, sub!, platePart!].map(idOf);
+    assert.equal(new Set(ids).size, 4);
+    assert.ok(ids.every((x) => x >= 1 && x <= next));
+    // `a1` made everything but `sub`'s occurrence and what is above its id; `b2` the rest.
+    const cut = idOf(sub!);
+    const names = new Names([['a1', { offset: 0, limit: cut }], ['b2', { offset: cut - 1, limit: next - cut + 2 }]]);
+    model.setNames(names);
+    const name = (i: number) => (idOf(i) < cut ? `a1.${idOf(i)}` : `b2.${idOf(i) - cut + 1}`);
+    assert.equal(model.pathOf(asm!), name(asm!));
+    assert.equal(model.pathOf(left!), `${name(asm!)}/${name(left!)}`);
+    assert.equal(model.pathOf(sub!), `${name(asm!)}/b2.1`);
+    const plateKey = `${name(asm!)}/${name(left!)}/${name(platePart!)}`;
+    assert.equal(model.pathOf(platePart!), plateKey);
+    // A detail below a part: the part's key, then the detail's path as a tree path has it.
+    const face = model.find('asm/left/plate/faces/face#7')!, faces = model.nodes[face]!.parent;
+    assert.equal(model.nodes[faces]!.parent, platePart);
+    assert.equal(model.pathOf(faces), `${plateKey}/faces`);
+    assert.equal(model.pathOf(face), `${plateKey}/faces/face#7`);
+    // Found again by key; a tree path still finds its node; a name nothing has, or one not among the children, none.
+    for (const i of [asm!, left!, sub!, platePart!, faces, face]) assert.equal(model.find(model.pathOf(i)), i);
+    assert.equal(model.find('asm/left/plate'), platePart);
+    assert.equal(model.find(`${name(asm!)}/a1.9999`), undefined);
+    assert.equal(model.find(`${name(left!)}`), undefined);
+    assert.equal(model.find(`${name(asm!)}/${name(platePart!)}`), undefined);
+    assert.equal(model.find(`${plateKey}/faces/face#987654`), undefined);
+    // A placement no operation made (its id past every range): its tree path, and everything below it.
+    model.setNames(new Names([['a1', { offset: 0, limit: idOf(left!) }]]));
+    assert.equal(model.pathOf(platePart!), 'asm/left/plate');
+    // A stable name finds only the placement of its scene id: not one without an id (a name of no operation's
+    // stands for no id), nor a node whose own name reads as it.
+    const bare = scene();
+    bare.roots[0]!.name = 'a1.1';
+    const other = new NodeModel(new SceneGraph(bare, 'model').root);
+    assert.equal(other.find('a1.1'), other.roots[0]);
+    other.setNames(names);
+    assert.equal(other.find('z9.1'), undefined);
+    assert.equal(other.find('a1.1'), undefined);
+    // No names: tree paths, and a key finds nothing.
+    model.setNames(undefined);
+    assert.deepEqual([asm!, left!, sub!, platePart!].map((i) => model.pathOf(i)), tree);
+    assert.equal(model.find(plateKey), undefined);
+  });

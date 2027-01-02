@@ -19,12 +19,15 @@ try {
 } catch { /* none: emptied each time */ }
 viewer.waitBeforeMeshing(clearCacheForBuild(VERSION, storage));
 // Served by kerne-cli serve, which marks the page so: a client of the server's session, its connection (a worker) in
-// the model worker's place.
-const client = document.querySelector('meta[name="kerne-session"]')
-  ? new Worker(new URL('./connection-worker.ts', import.meta.url), { type: 'module' }) : undefined;
+// the model worker's place. ?pipeline=1, working alone: a client of a server of its own in a worker
+// (local-server-worker.ts), its scenes made by kerne-pipeline as a server's are.
+const served = !!document.querySelector('meta[name="kerne-session"]');
+const alone = !served && new URLSearchParams(location.search).get('pipeline') === '1';
+const client = served ? new Worker(new URL('./connection-worker.ts', import.meta.url), { type: 'module' })
+  : alone ? new Worker(new URL('./local-server-worker.ts', import.meta.url), { type: 'module' }) : undefined;
 if (client) viewer.remote = client;
 const ui = buildUi(viewer, document.getElementById('status')!, document.getElementById('tree')!,
-  document.getElementById('details')!, client);
+  document.getElementById('details')!, client, alone);
 // ?controls=0: the controls hidden (kerne-gui shot, which renders the view alone: nothing then covers it, so fits
 // centre in the whole view rather than beside the controls).
 if (new URLSearchParams(location.search).get('controls') === '0') ui.gui.hide();
