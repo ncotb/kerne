@@ -170,6 +170,13 @@ export interface Ui {
       Promise<{ name: string; bytes: Uint8Array }[]>;
   };
   /**
+   * An edit made again as a recording has it (the viewer as its own server's client): the files its imports read
+   * given first, by their hashes; after a new scene with `fresh`. Resolves as openUrl does once its scene shows, at
+   * once where the edit runs nothing.
+   */
+  replayEdit?(edits: TreeEdit[], fresh: boolean, sources: { sha256: string; read(): Promise<Uint8Array> }[]):
+    Promise<Record<string, unknown>>;
+  /**
    * The optree pane, where the viewer is its own server's client: its rows as shown, edits of the optree sent (false
    * where one can't be made), its selection, and a row's menu (none: the pane's own).
    */
@@ -318,6 +325,9 @@ export interface Ui {
 }
 
 /** What the UI reports as it happens: loads, selections (and where they came from), picks, the status line. */
+/** A file an optree's import reads, as an edit's event names it: by its hash; from `url` where it came from one. */
+export interface EditSource { name: string; sha256: string; size?: number; url?: string }
+
 export type UiEvent =
   | { type: 'load'; url?: string; files?: File[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
@@ -335,6 +345,14 @@ export type UiEvent =
   | { type: 'roll'; degrees: number }
   /** A run of Mesh edge detection, as it begins; `done` with what it did. */
   | { type: 'detect'; detection: EdgeDetection; selectionOnly: boolean; on: DetectOn; done: Promise<EdgeRun> }
+  /**
+   * An edit of the optree sent (the viewer as its own server's client): `fresh`, after a new scene (an import in
+   * everything's place); `sources`, the files its imports read, which the page gave with it.
+   */
+  | { type: 'edit'; edits: TreeEdit[]; fresh?: boolean; sources?: EditSource[] }
+  /** A new scene begun, or a saved scene's files loaded, in everything's place. */
+  | { type: 'scene'; action: 'new' }
+  | { type: 'scene'; action: 'load'; files: File[] }
   /** About's Mesh again pressed (or `Ui.meshAgain` called). */
   | { type: 'meshAgain' }
   /** Load again pressed (or `Ui.loadAgain` called). */
@@ -1015,7 +1033,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     }
   };
   // (`subtree`: a node of the file's tree loaded alone, Source.subtree.)
-  const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (hooks.onEvent?.({
+  const openFiles = (files: File[], read?: Source, subtree?: string) => files.length ? (loadTold({
     type: 'load', files, ...(subtree ? { subtree } : {}) }), open(async () => {
     const src = read ?? await fromFiles(files);
     if (!src) {
@@ -1033,11 +1051,13 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!link) return;
     return showLink({ link, defaults: linkDefaults.on, setDefaults: (on) => { linkDefaults.on = on; } });
   };
+  // (The viewer as its own server's client tells of the edit an open makes, with its sources, not of the open.)
+  const loadTold = (e: Extract<UiEvent, { type: 'load' }>) => { if (!alone) hooks.onEvent?.(e); };
   // A model's URL (fetched here, unless the caller has fetched it already: replay checks its hash first).
   let lastUrl = '';
   const openUrl = (url: string, fetched?: Source, subtree?: string) => {
     lastUrl = url;
-    hooks.onEvent?.({ type: 'load', url, ...(subtree ? { subtree } : {}) });
+    loadTold({ type: 'load', url, ...(subtree ? { subtree } : {}) });
     if (alone) return importAlone(async () => fetched ?? fromUrl(url), urlName(url));
     // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
     return open(async () => {
@@ -1121,7 +1141,6 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const url = typedUrl(asked.url);
       if (!url) return failed(asked.url, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
       lastUrl = url;
-      hooks.onEvent?.({ type: 'load', url });
       await importAlone(() => fromUrl(url), urlName(url), true, asked.choice);
     } else {
       const files = await pickedFiles();
@@ -1592,7 +1611,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     treeWaiters = [];
     reopening = src;
     awaiting = true;
-    void open(async () => src, src.name, !!panel?.model, { fresh: true, off: [] })
+    // (The view and the panels kept where a scene is shown with something placed: one in an empty scene's place
+    // opens as a first model does.)
+    const scene = viewer.graph?.scene, placed = scene ? scene.roots.length + (scene.rootParts?.length ?? 0) : 0;
+    void open(async () => src, src.name, !!panel?.model && placed > 0, { fresh: true, off: [] })
       .then((r) => {
         // (One that another run's scene took the place of: its waiters are that one's.)
         if (r.superseded) treeWaiters = waiting.concat(treeWaiters);
@@ -1638,10 +1660,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       freeIds(1)[0]);
       if ('at' in made) throw new Error(`not an import as chosen: ${made.at}`);
       const line = made.line;
-      const fresh = add || session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
-      if (!fresh || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
+      const anew = !add && session.shared.optree.nodes.length > 0;
+      const edits: TreeEdit[] = [{ op: 'insert', text: line }];
+      if ((anew && !session.send({ type: 'new' })) || !session.send({ type: 'edit', edits })) {
         throw new Error('the viewer\'s own server can\'t be reached');
       }
+      hooks.onEvent?.({ type: 'edit', edits, ...(anew ? { fresh: true } : {}), sources: [{ name: src.name,
+        sha256: src.sha256, size: src.size, ...(url ? { url } : {}) },
+      ...beside.map((b) => ({ name: b.name, sha256: b.sha256 }))] });
       return await new Promise((resolve) => treeWaiters.push(resolve));
     } catch (e) {
       failed(what, e);
@@ -1710,10 +1736,28 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       say(REFUSAL_MESSAGES['session.edit'](r as RefusalData['session.edit']), true);
       return false;
     }
-    if (session.send({ type: 'edit', edits })) return true;
+    if (session.send({ type: 'edit', edits })) {
+      hooks.onEvent?.({ type: 'edit', edits });
+      return true;
+    }
     say('the viewer\'s own server can\'t be reached', true);
     return false;
   };
+  const replayEdit: NonNullable<Ui['replayEdit']> = (edits, fresh, sources) => (opening = (async () => {
+    for (const source of sources) given.set(source.sha256, source.read);
+    await hasJoined;
+    const before = fresh ? undefined : session.shared.optree;
+    const after = before && applyEdits(before, edits);
+    if (after && isEditFault(after)) {
+      return { error: REFUSAL_MESSAGES['session.edit'](after as RefusalData['session.edit']) };
+    }
+    if ((fresh && !session.send({ type: 'new' })) || !session.send({ type: 'edit', edits })) {
+      return { error: 'the viewer\'s own server can\'t be reached' };
+    }
+    // (An edit that runs nothing, a group's name: no scene to wait for.)
+    if (before && after && sameRun(before, after as typeof before)) return {};
+    return new Promise<Record<string, unknown>>((resolve) => treeWaiters.push(resolve));
+  })());
   /** The pane drawn again where the session's tree is another than it shows. */
   const treeShown = () => {
     const tree = session.shared.optree;
@@ -1797,7 +1841,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   }
   /** The optree's file actions (File's, where the viewer is its own server's client). */
   const scenes = {
-    fresh: () => sceneCommand({ type: 'new' }),
+    fresh: () => {
+      hooks.onEvent?.({ type: 'scene', action: 'new' });
+      return sceneCommand({ type: 'new' });
+    },
     add: (files: File[], choice?: Partial<ImportChoice>) => importAlone(() => fromFiles(files),
       files.map((f) => f.name).join(', '), true, choice),
     load: async (files: File[]): Promise<Record<string, unknown>> => {
@@ -1807,6 +1854,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         failed(files.map((f) => f.name).join(', ') || 'a saved scene', e);
         return { error: e.message };
       }
+      hooks.onEvent?.({ type: 'scene', action: 'load', files });
       const r = await sceneCommand({ type: 'load', file: 'packed' in ours ? fileRef(ours.packed)
         : { text: fileRef(ours.text), ...(ours.binary ? { binary: fileRef(ours.binary) } : {}) } });
       // Save writes in place of what was loaded, where the browser gave the files' handles and they are every file
@@ -2967,7 +3015,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const sameSource = sameJson(ownSource ?? null, shared.source ?? null);
       if (!sameSource) own?.clear();
       ownSource = shared.source;
-      assign(Object.fromEntries(shared.settings) as Partial<TessellationSettings>);
+      // (The viewer's own server began with the settings as they were when the page was built: what the address or
+      // a call has set since is the page's, its one client's, and goes to the session now that it has joined.)
+      if (alone) syncSettings();
+      else assign(Object.fromEntries(shared.settings) as Partial<TessellationSettings>);
       if (shared.detection) {
         viewer.edgeDetection = { ...shared.detection as unknown as EdgeDetection };
         edgeValuesShown(viewer.edgeDetection);
@@ -3302,7 +3353,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
       'Selected', meshes) : []),
     openUrl,
-    ...(alone ? { scenes, optree: { rows: () => optreePanel!.shown(), edit: editTree,
+    ...(alone ? { scenes, replayEdit, optree: { rows: () => optreePanel!.shown(), edit: editTree,
       select: (ids: readonly string[]) => optreePanel!.select(ids), selected: () => optreePanel!.selected(),
       menu: (row?: number) => optreePanel!.menuItems(row) } } : {}),
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },

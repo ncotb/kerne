@@ -16675,6 +16675,78 @@ await check('optree pane menu and keys', async () => {
   return undefined;
 });
 
+// A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
+// with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
+// empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+await check('optree recording', async () => {
+  const bytes = fs.readFileSync(path.join(content, 'as1.glb'));
+  const sha256 = (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    cadViewer.record(true);
+    const first = await glbFile('as1.glb'), second = await glbFile('second.glb');
+    await cadViewer.scenes.add([first], { x: 100 });
+    await cadViewer.scenes.add([second]);
+    await settled();
+    for (const edits of [[{ op: 'suppress', ids: ['a2'], suppressed: true }],
+      [{ op: 'group', ids: ['a1'], name: 'One' }], [{ op: 'rename', id: 'g3', name: 'First' }]]) {
+      cadViewer.optree.edit(edits);
+      await settled();
+    }
+    const saved = (await cadViewer.scenes.save({ name: 'kept', form: 'pair' })).map((f) => new File([f.bytes],
+      f.name));
+    await cadViewer.scenes.fresh();
+    await settled();
+    await cadViewer.scenes.load(saved);
+    await settled();
+    const was = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const rec = cadViewer.record(false);
+    const b64 = async (f) => {
+      const u = new Uint8Array(await f.arrayBuffer());
+      let text = '';
+      for (let i = 0; i < u.length; i += 8192) text += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
+      return { name: f.name, data: btoa(text) };
+    };
+    return { was, rec, saved: await Promise.all(saved.map(b64)),
+      events: rec.events.filter((e) => ['edit', 'scene', 'load'].includes(e.type)) };
+  })()`)).after as { was: Seen & { name: string }; rec: object; saved: { name: string; data: string }[];
+    events: { type: string; action?: string; fresh?: boolean; edits?: { op: string }[];
+      sources?: { name: string; sha256: string; size?: number; url?: string }[]; files?: { name: string }[] }[] };
+  // (Replayed in a page of its own, as a recording is: nothing shown before it.)
+  const again = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const saved = ${JSON.stringify(r.saved)}.map((f) => new File([Uint8Array.from(atob(f.data),
+      (c) => c.charCodeAt(0))], f.name));
+    const first = await glbFile('as1.glb'), second = await glbFile('second.glb');
+    const report = await cadViewer.replay(rec, { files: [first, second, ...saved] });
+    await settled();
+    const now = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const short = await cadViewer.replay(rec, { files: [second, ...saved] });
+    return { report, now, short: short.divergences.map((d) => [d.kind, d.name]) };
+  })()`)).after as { now: Seen & { name: string }; short: [string, string][];
+    report: { steps: number; applied: number; divergences: unknown[] } };
+  const rows = ['g3:ran', 'a1:ran', 'a2:suppressed', 'bar:ran'];
+  expect(r.was.triangles === triangles && JSON.stringify(r.was.rows) === JSON.stringify(rows) && r.was.name === 'First',
+    `recorded: ${JSON.stringify(r.was)}`);
+  const kinds = r.events.map((e) => (e.type === 'edit' ? e.edits!.map((x) => x.op).join('+')
+    : `${e.type} ${e.action}`));
+  expect(JSON.stringify(kinds) === JSON.stringify(['insert', 'insert', 'suppress', 'group', 'rename', 'scene new',
+    'scene load']), `the recording's events: ${JSON.stringify(kinds)}`);
+  expect(JSON.stringify(r.events[0]!.sources) === JSON.stringify([{ name: 'as1.glb', sha256, size: bytes.length }]) &&
+    !r.events[0]!.fresh && r.events[1]!.sources![0]!.name === 'second.glb',
+  `the imports' sources: ${JSON.stringify([r.events[0], r.events[1]!.sources])}`);
+  expect(JSON.stringify(r.events[6]!.files!.map((f) => f.name).sort()) === '["kept.kops","kept.kscn"]',
+    `the loaded scene's files: ${JSON.stringify(r.events[6])}`);
+  expect(again.report.divergences.length === 0 && again.report.applied === again.report.steps &&
+    again.report.steps >= 7, `the replay: ${JSON.stringify(again.report)}`);
+  expect(again.now.triangles === triangles && JSON.stringify(again.now.rows) === JSON.stringify(rows) &&
+    again.now.name === 'First', `replayed: ${JSON.stringify(again.now)}`);
+  // (Without the first import's file: said, by its name.)
+  expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'as1.glb'),
+    `a file not given: ${JSON.stringify(again.short)}`);
+  return undefined;
+});
+
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);

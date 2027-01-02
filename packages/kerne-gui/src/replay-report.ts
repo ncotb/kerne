@@ -83,7 +83,8 @@ export const NOT_REPLAYED = new RegExp('^(File/(?!Device$)|View/Copy link|View/I
  */
 export const isStep = (e: RecordedEvent) => (e.type === 'control' ? !NOT_REPLAYED.test(e.path) : e.type === 'select'
   ? e.source === 'tree' || e.source === 'id' || e.source === 'list' || e.source === 'double' || e.source === 'cleared'
-  : ['load', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'exportMeshing', 'detect', 'look', 'roll']
+  : ['load', 'edit', 'scene', 'api', 'camera', 'pick', 'state', 'appearance', 'detection', 'exportMeshing', 'detect',
+    'look', 'roll']
     .includes(e.type));
 
 /** A replay's outcome in words. */

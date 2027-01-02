@@ -17,6 +17,9 @@
 //   api      a call through the automation interface (cadViewer.hide, view, apply...): its method and arguments
 //   load     a model opened: its URL (with the bytes' size and SHA-256 once loaded), or local files' names, sizes
 //            and SHA-256s; loaded: its report
+//   edit     an edit of the optree, where the viewer is its own server's client (an import is one, and no load):
+//            its edits, and the files its imports read, by hash (their URLs, or local files' names and sizes)
+//   scene    a new scene begun, or a saved scene's local files loaded (their names, sizes and SHA-256s)
 //   resize   the view's size, and the tree panel's width if dragged; status: the status line; error: an error in
 //            the page
 //
@@ -47,7 +50,8 @@ import { nodeForPick } from './selection.ts';
 import { settingPath } from './settings-store.ts';
 import { setSideWidth, sideWidth } from './side-handle.ts';
 import { withEdgeAngle, type TessellationSettings } from './tessellation.ts';
-import type { Ui, UiEvent } from './ui.ts';
+import type { TreeEdit } from '@ncotb/kerne-session';
+import type { EditSource, Ui, UiEvent } from './ui.ts';
 import { type At, type Divergence, type EdgeFound, isStep, NOT_REPLAYED, type ReplayAborted } from './replay-report.ts';
 import type { DetectOn, EdgeDetection } from './edges.ts';
 import type { ExportMeshing } from './export-formats.ts';
@@ -89,6 +93,13 @@ export type RecordedEvent = { t: number } & (
   | { type: 'load'; url?: string; size?: number; sha256?: string; files?: { name: string; size: number;
     sha256?: string }[]; subtree?: string }
   | { type: 'loaded'; report: Record<string, unknown> }
+  /**
+   * An edit of the optree (the viewer as its own server's client): `fresh`, after a new scene; `sources`, the files
+   * its imports read, by their hashes (from `url` where they came from one, else local files given again).
+   */
+  | { type: 'edit'; edits: TreeEdit[]; fresh?: true; sources?: EditSource[] }
+  /** A new scene begun, or a saved scene's local files loaded, in everything's place. */
+  | { type: 'scene'; action: 'new' | 'load'; files?: { name: string; size: number; sha256?: string }[] }
   | { type: 'resize'; width: number; height: number; side?: number }
   | { type: 'status'; text: string; error: boolean }
   | { type: 'error'; message: string });
@@ -319,6 +330,19 @@ export class Recorder {
           found: { outcome: r.outcome, ...(r.parts !== undefined ? { parts: r.parts } : {}),
             ...(r.segments !== undefined ? { segments: r.segments } : {}) } });
       }, () => undefined);
+    } else if (e.type === 'edit') {
+      this.push({ type: 'edit', edits: e.edits, ...(e.fresh ? { fresh: true } : {}),
+        ...(e.sources ? { sources: e.sources } : {}) });
+    } else if (e.type === 'scene') {
+      const files = e.action === 'load' ? e.files.map((f) => ({ name: f.name, size: f.size } as { name: string;
+        size: number; sha256?: string })) : undefined;
+      this.push({ type: 'scene', action: e.action, ...(files ? { files } : {}) });
+      // (Hashed meanwhile, as a load's files.)
+      if (e.action === 'load') {
+        e.files.forEach((f, k) => void f.arrayBuffer().then((b) => sha256(new Uint8Array(b))).then((h) => {
+          files![k]!.sha256 = hex(h);
+        }));
+      }
     } else if (e.type === 'meshAgain') this.push({ type: 'control', path: MESH_AGAIN });
     else if (e.type === 'loadAgain') this.push({ type: 'control', path: LOAD_AGAIN });
     else this.push({ type: 'status', text: e.text, error: e.error });
@@ -430,6 +454,30 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     }
     return found.length ? ui.openFiles(found, undefined, e.subtree) : undefined;
   };
+  /** A recorded local file among those given: by its name, its size where recorded, and its hash. */
+  const givenFile = async (f: { name: string; size?: number; sha256?: string }, at: At): Promise<File | undefined> => {
+    const candidates = (opts.files ?? []).filter((g) => g.name === f.name && (f.size === undefined ||
+      g.size === f.size));
+    for (const g of candidates) {
+      if (!f.sha256 || hex(await sha256(new Uint8Array(await g.arrayBuffer()))) === f.sha256) return g;
+    }
+    divergences.push({ kind: 'fileNotGiven', at, name: f.name, size: f.size ?? 0 });
+    return undefined;
+  };
+  /** An edit made again: each source its imports read from its URL, else from the local files given. */
+  const edit = async (e: Extract<RecordedEvent, { type: 'edit' }>, at: At): Promise<boolean> => {
+    const sources: { sha256: string; read(): Promise<Uint8Array> }[] = [];
+    for (const s of e.sources ?? []) {
+      const url = s.url ? opts.urls?.[s.url] ?? s.url : opts.urls?.[s.name];
+      const file = url ? undefined : await givenFile(s, at);
+      if (!url && !file) return false;
+      sources.push({ sha256: s.sha256, read: async () => new Uint8Array(url ? await (await fetch(url)).arrayBuffer()
+        : await file!.arrayBuffer()) });
+    }
+    if (!ui.replayEdit) return false;
+    await ui.replayEdit(e.edits, !!e.fresh, sources);
+    return true;
+  };
   const last = rec.events.findLastIndex((e) => e.type === 'state');
   const steps = rec.events.filter(isStep).length;
   const maxPause = opts.maxPause ?? 3000;
@@ -497,6 +545,20 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       else if (c.$button) await (c.getValue() as () => unknown).call(c.object);
       else c.setValue(legacyValue(path, e.value));
       applied++;
+    } else if (e.type === 'edit') {
+      if (await edit(e, at)) applied++;
+    } else if (e.type === 'scene') {
+      if (e.action === 'new') await ui.scenes?.fresh();
+      else {
+        const found: File[] = [];
+        for (const f of e.files ?? []) {
+          const g = await givenFile(f, at);
+          if (g) found.push(g);
+        }
+        if (found.length !== (e.files ?? []).length) continue;
+        await ui.scenes?.load(found);
+      }
+      if (ui.scenes) applied++;
     } else if (e.type === 'api') {
       await session.call(e.method, e.args);
       applied++;
@@ -673,7 +735,8 @@ export function legacyPath(path: string, viewer?: Viewer): string {
 }
 
 /** The events replay applies (and so waits for the viewer before). */
-const APPLIED = new Set<RecordedEvent['type']>(['load', 'control', 'api', 'select', 'camera', 'pick', 'state',
+const APPLIED = new Set<RecordedEvent['type']>(['load', 'edit', 'scene', 'control', 'api', 'select', 'camera', 'pick',
+  'state',
   'detection', 'exportMeshing', 'detect', 'look', 'roll']);
 
 /** What a replay in real time shows besides the events themselves: the pointer, and the camera turning in drags. */
