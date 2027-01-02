@@ -13,6 +13,7 @@
     "./export-formats": "./src/export-formats.ts",
     "./export-model": "./src/export-model.ts",
     "./hidden": "./src/hidden.ts",
+    "./import-op": "./src/import-op.ts",
     "./mesh-lending": "./src/mesh-lending.ts",
     "./model-load": "./src/model-load.ts",
     "./open-error": "./src/open-error.ts",

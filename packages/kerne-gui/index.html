@@ -142,6 +142,9 @@
     .cv-dialog:has(.cv-settings-box) button:not(.lil-gui *) { padding: 3px 12px; }
     .cv-settings-box { max-height: min(70vh, 640px); overflow-y: auto; margin: 0 0 8px; }
     .cv-settings-box .lil-gui.root > .title { display: none; }
+    /* Import...'s choices (import-dialog.ts): their lil-gui as wide as the dialog, names given the room. */
+    .cv-import-options .lil-gui.root { width: 100%; --width: 100%; --name-width: 55%; margin: 0 0 8px; }
+    .cv-import-options .lil-gui.root > .title { display: none; }
     /* lil-gui's sizes as on a desktop, compact, on touch screens too (its touch styles are larger); but its inputs'
        text 16px there, as iOS zooms the page to a field of smaller text it focuses. */
     .cv-settings-box .lil-gui.root { width: 100%; --width: 100%; }

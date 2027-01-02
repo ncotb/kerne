@@ -43,6 +43,8 @@ import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
+import { defaultImportChoice, importLine, keptChoice, type ImportChoice } from './import-choice.ts';
+import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, type SaveTarget,
   saveTarget, typedUrl, urlName, type Source } from './sources.ts';
 import { askExport, type ExportChoice, rememberedExport, setExportMeshing, typedPast, type TypedRange }
@@ -63,7 +65,6 @@ import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutco
   type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
-import { printValue, str } from '@ncotb/kerne-optree/text';
 import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from './tree-files.ts';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
@@ -1046,9 +1047,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     file.add({ saveSceneAs: () => saveScene(true) }, 'saveSceneAs').name('Save As...');
   }
   file.add({ open: async () => {
+    if (alone) return importAsked();
     const files = await pickedFiles();
-    if (!files.length && alone) return;
-    return alone ? scenes.add(files) : remote ? uploadFiles(files) : openFiles(files);
+    return remote ? uploadFiles(files) : openFiles(files);
   } }, 'open').name(alone ? 'Import...' : 'Open file...');
   // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
   // file picked.
@@ -1068,7 +1069,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       return failed('a file', e);
     }
     return remote ? uploadFiles(files, path) : openFiles(files, undefined, path);
-  } }, 'openSubtree').name('Open File Subtree...');
+  } }, 'openSubtree').name('Open File Subtree...').show(!alone);
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
@@ -1080,14 +1081,32 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!typed) return;
     [lastTyped, lastSubtree] = [typed, subtree];
     const url = typedUrl(typed);
-    // (Added to the scene, as Import... adds a file.)
-    if (url && alone) {
+    if (url) await openUrl(url, undefined, subtree || undefined);
+    else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
+  } }, 'load').name('Load Demo or URL...').show(!alone);
+  // Import... (the viewer alone): the model's address or files and the import's choices asked, its import added to
+  // the scene.
+  const importAsked = async () => {
+    const version = session.shared.optree.version;
+    const probe = { name: 'x', size: 0, sha256: '0'.repeat(64) };
+    const asked = await askImport({ start: importStart(version), url: lastTyped || lastUrl,
+      picker: () => demoPicker(catalogUrl(), viewer.settings.profile), asDefaults: false,
+      check: (c) => { const r = importLine(probe, c, version); return 'at' in r ? r.at : undefined; },
+      defaults: () => defaultImportChoice(version) });
+    if (!asked) return;
+    if (asked.asDefaults) importDefaults = keptChoice(asked.choice, version);
+    if ('url' in asked) {
+      lastTyped = asked.url;
+      const url = typedUrl(asked.url);
+      if (!url) return failed(asked.url, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
       lastUrl = url;
       hooks.onEvent?.({ type: 'load', url });
-      await importAlone(() => fromUrl(url), urlName(url), true);
-    } else if (url) await openUrl(url, undefined, subtree || undefined);
-    else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
-  } }, 'load').name('Load Demo or URL...');
+      await importAlone(() => fromUrl(url), urlName(url), true, asked.choice);
+    } else {
+      const files = await pickedFiles();
+      if (files.length) await scenes.add(files, asked.choice);
+    }
+  };
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
   // suggested (the file's, or the URL's last segment); a .gltf's .bin and images aren't saved with it.
   saveControl = file.add({ save: async () => {
@@ -1563,10 +1582,17 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
    * A source read (fromFiles, fromUrl) made the scene: a new optree with its import alone, or with `add` the optree
    * as it is with its import added. Resolves as an open does, with the report of the scene's showing.
    */
-  const importAlone = (get: () => Promise<Source | undefined>, what: string, add = false):
-    Promise<Record<string, unknown>> => (opening = importedAlone(get, what, add));
-  const importedAlone = async (get: () => Promise<Source | undefined>, what: string, add: boolean):
-    Promise<Record<string, unknown>> => {
+  const importAlone = (get: () => Promise<Source | undefined>, what: string, add = false,
+    choice?: Partial<ImportChoice>): Promise<Record<string, unknown>> =>
+    (opening = importedAlone(get, what, add, choice));
+  // What Import... starts from: the choices last kept as the defaults in this page, else the format version's.
+  let importDefaults: ImportChoice | undefined;
+  const importStart = (version: number): ImportChoice => {
+    const d = importDefaults ?? defaultImportChoice(version);
+    return { ...d, fixes: { ...d.fixes } };
+  };
+  const importedAlone = async (get: () => Promise<Source | undefined>, what: string, add: boolean,
+    choice?: Partial<ImportChoice>): Promise<Record<string, unknown>> => {
     say(`reading ${what}...`);
     try {
       const src = await get();
@@ -1584,9 +1610,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const beside = format ? await besideOf(src, format) : [];
       for (const b of beside) given.set(b.sha256, b.read);
       await hasJoined;
-      const line = `import a ${printValue(str(src.name))} ${url ? `url=${printValue(str(url))} ` : ''}`
-        + `size=${src.size} sha256=${src.sha256}` + (beside.length ? ` resources=(${beside.map((b) =>
-          `(${printValue(str(b.name))} ${b.sha256})`).join(' ')})` : '');
+      const start = importStart(session.shared.optree.version);
+      const made = importLine({ name: src.name, ...(url ? { url } : {}), size: src.size, sha256: src.sha256,
+        ...(beside.length ? { resources: beside.map((b) => ({ name: b.name, sha256: b.sha256 })) } : {}) },
+      { ...start, ...choice, fixes: { ...start.fixes, ...choice?.fixes } }, session.shared.optree.version);
+      if ('at' in made) throw new Error(`not an import as chosen: ${made.at}`);
+      const line = made.line;
       const fresh = add || session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
       if (!fresh || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
         throw new Error('the viewer\'s own server can\'t be reached');
@@ -1649,7 +1678,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   /** The optree's file actions (File's, where the viewer is its own server's client). */
   const scenes = {
     fresh: () => sceneCommand({ type: 'new' }),
-    add: (files: File[]) => importAlone(() => fromFiles(files), files.map((f) => f.name).join(', '), true),
+    add: (files: File[], choice?: Partial<ImportChoice>) => importAlone(() => fromFiles(files),
+      files.map((f) => f.name).join(', '), true, choice),
     load: async (files: File[]): Promise<Record<string, unknown>> => {
       const ours = treeFiles(files);
       if (!ours) {
@@ -3104,7 +3134,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     },
     detectEdges,
     empty: () => {
-      say('Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');
+      say(alone ? 'Import a file (or drop one here), an address or a demo model: File, Import...'
+        : 'Open a file (or drop one here), or load one by URL; or try a demo model: File, Load Demo or URL...');
       report({ empty: true });
     },
     say,
