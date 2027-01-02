@@ -114,6 +114,17 @@ test('tier 3: unchanged subtrees by content, renamed and from other bytes; what 
   const r3 = carryIds(moved, fragment(placedScene(), keys), false, keys);
   assert.deepEqual(ids(moved), [1, 2, 3, 4, 5, 6, 7, 14, 9, 10, 11, 12, 13]);
   assert.deepEqual(counts(r3), { source: 0, persistent: 0, content: 4, path: 3, placement: 5, fresh: 1, lost: [8] });
+  // Asm placing a twice where it is, both sides: the two placements alike in everything, so a tie in the descent (and
+  // by name and by place after it), both fresh; the rest as before.
+  const doubled = (s: Scene): Scene => {
+    const refs = s.components[0]!.parts;
+    refs.push({ ...refs[0]!, transform: Float64Array.from(refs[0]!.transform) });
+    return numbered(s);
+  };
+  const two = renumbered(renamed(doubled(placedScene())));
+  const r4 = carryIds(two, fragment(doubled(placedScene()), keys), false, keys);
+  assert.deepEqual(ids(two), [1, 2, 3, 4, 5, 6, 15, 8, 16, 10, 11, 12, 13, 14]);
+  assert.deepEqual(counts(r4), { source: 0, persistent: 0, content: 6, path: 3, placement: 3, fresh: 2, lost: [7, 9] });
 });
 
 /**

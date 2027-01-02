@@ -126,8 +126,9 @@ test('our tree\'s node ids: kept where valid, else none (giveSceneIds numbers th
   // Each valid one the id the file keeps too (persistentId, as text), which a fragment's matching keeps.
   assert.deepEqual([ok.roots[0]!.persistentId, ok.components[0]!.persistentId, ok.parts.map((p) => p.persistentId),
     ok.components[0]!.parts.map((r) => r.persistentId)], ['9', '8', ['7', undefined], [undefined, undefined]]);
-  const placed = sceneFromTree(root(20, { ...node(9, 8), children: [part(7, 4, 0)] }), { frame: identity() }).scene;
-  assert.deepEqual(placed.components[0]!.parts.map((r) => [r.id, r.persistentId]), [[4, '4']]);
+  const two = { ...node(9, 8), children: [part(7, 4, 0), part(-3, 1.5, 1)] };
+  const placed = sceneFromTree(root(20, two), { frame: identity() }).scene;
+  assert.deepEqual(placed.components[0]!.parts.map((r) => [r.id, r.persistentId]), [[4, '4'], [undefined, undefined]]);
   const bad = sceneFromTree(root(2 ** 53, node('9', -8)), { frame: identity() }).scene;
   assert.deepEqual([bad.nextId, bad.roots[0]!.id, bad.components[0]!.id], [undefined, undefined, undefined]);
   assert.deepEqual([bad.roots[0]!.persistentId, bad.components[0]!.persistentId], [undefined, undefined]);
