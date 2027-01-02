@@ -2,7 +2,7 @@
 // among them, and the edits its actions make (kerne-session's TreeEdit). No DOM here.
 
 import type { Outcome } from '@ncotb/kerne-optree';
-import { printOptree, printStatement, type Node, type Operation, type Optree, type Problem }
+import { move, printOptree, printStatement, type Node, type Operation, type Optree, type Problem }
   from '@ncotb/kerne-optree/text';
 import type { TreeEdit, TreePlace } from '@ncotb/kerne-session';
 
@@ -144,6 +144,34 @@ export function moveEdit(tree: Optree, id: string, to: TreePlace): TreeEdit | un
   const at = without(to, from.parent, from.index);
   if (at.parent === from.parent && at.index === from.index) return undefined;
   return { op: 'move', id, at };
+}
+
+/**
+ * The edits that move several nodes to a place (as the tree stands, the nodes still in it), together there in the
+ * tree's order: those of `ids` not within another of them, the first to the place, each other after the one before
+ * it. None where the place is within one of them, or all stand there already. Where the tree refuses one (an
+ * operation would pass one it needs), the edits end with that one, for the session to refuse with its reason.
+ */
+export function movesEdit(tree: Optree, ids: readonly string[], to: TreePlace): TreeEdit[] {
+  const moved = topmost(tree, ids), chosen = new Set(moved), all = placed(tree), out: TreeEdit[] = [];
+  for (let p = to.parent; p !== undefined; p = all.get(p)?.parent) if (chosen.has(p)) return [];
+  // (All together already, the place among or beside them: no move, where one by one they'd swap and swap back.)
+  const first = moved.length ? all.get(moved[0]!)! : undefined;
+  if (first && first.parent === to.parent && to.index >= first.index && to.index <= first.index + moved.length &&
+    moved.every((id, k) => all.get(id)!.parent === first.parent && all.get(id)!.index === first.index + k)) return [];
+  let now = tree, at = to;
+  for (const id of moved) {
+    const edit = moveEdit(now, id, at);
+    if (edit?.op === 'move') {
+      out.push(edit);
+      const next = move(now, id, edit.at);
+      if ('code' in next) return out;
+      now = next;
+    }
+    const stands = placed(now).get(id)!;
+    at = { index: stands.index + 1, ...(stands.parent !== undefined ? { parent: stands.parent } : {}) };
+  }
+  return out;
 }
 
 /**

@@ -9,8 +9,8 @@ import type { Outcome } from '@ncotb/kerne-optree';
 import type { Optree, Problem } from '@ncotb/kerne-optree/text';
 import type { TreeEdit, TreePlace } from '@ncotb/kerne-session';
 import { LONG_PRESS_MS, type MenuEntry, showMenu } from './context-menu.ts';
-import { allSuppressed, barEdit, gapPlace, intoPlace, linesOf, moveEdit, optreeRows, topmost, type OptreeRow }
-  from './optree-rows.ts';
+import { allSuppressed, barEdit, gapPlace, intoPlace, linesOf, moveEdit, movesEdit, optreeRows, topmost,
+  type OptreeRow } from './optree-rows.ts';
 
 /** What the pane works with. */
 export interface OptreeBinding {
@@ -237,8 +237,12 @@ export class OptreePanel {
     if (!p.drop) return;
     const tree = this.binding.tree();
     const to: TreePlace = 'into' in p.drop ? intoPlace(this.rows[p.drop.into]!) : gapPlace(tree, this.rows, p.drop.gap);
-    const edit = r.kind === 'bar' ? barEdit(tree, to) : moveEdit(tree, r.id, to);
-    if (edit) this.binding.edit([edit]);
+    // (One of several selected dragged: all of them, together.)
+    const edits = r.kind === 'bar' ? [barEdit(tree, to)]
+      : this.selection.length > 1 && this.selection.includes(r.id) ? movesEdit(tree, this.selection, to)
+        : [moveEdit(tree, r.id, to)];
+    const made = edits.filter((e): e is TreeEdit => !!e);
+    if (made.length) this.binding.edit(made);
   };
 
   private readonly cancel = (): void => {

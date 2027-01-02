@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Outcome } from '@ncotb/kerne-optree';
 import { parseOptree, printOptree, problem, type Optree } from '@ncotb/kerne-optree/text';
 import { applyEdits, isEditFault, type TreeEdit } from '@ncotb/kerne-session';
-import { allSuppressed, barEdit, gapPlace, intoPlace, linesOf, moveEdit, operationText, optreeRows, topmost }
+import { allSuppressed, barEdit, gapPlace, intoPlace, linesOf, moveEdit, movesEdit, operationText, optreeRows, topmost }
   from '../src/optree-rows.ts';
 
 const H = 'ab'.repeat(32);
@@ -133,6 +133,54 @@ test('moves: the place as the tree stands, the edit as the session counts it', (
   assert.equal(edited(T, moveEdit(T, 'a1', gapPlace(T, rows, rows.length))), 'group g2; component a3; '
     + '-component a4; group g5; component a6; end; end; component a7; rollback; component a8; -group g9; '
     + 'component a10; end; import a1');
+});
+
+test('several moved together: in the tree\'s order, at the place', () => {
+  const rows = optreeRows(T, undefined);
+  const gap = (id: string) => gapPlace(T, rows, rows.findIndex((r) => r.id === id));
+  const all = (ids: string[], to: ReturnType<typeof gap>): string => {
+    const r = applyEdits(T, movesEdit(T, ids, to));
+    assert.ok(!isEditFault(r), JSON.stringify(r));
+    return body(r);
+  };
+  // Down: a1 and a3 (given out of order) to above a7, a1 first.
+  assert.equal(all(['a3', 'a1'], gap('a7')), 'group g2; -component a4; group g5; component a6; end; end; '
+    + 'import a1; component a3; component a7; rollback; component a8; -group g9; component a10; end');
+  // Up: a6 and a7 to above a1.
+  assert.equal(all(['a6', 'a7'], gap('a1')), 'component a6; component a7; import a1; group g2; component a3; '
+    + '-component a4; group g5; end; end; rollback; component a8; -group g9; component a10; end');
+  // Between the two of them: both there, the first moved and the second where it stood after it.
+  assert.equal(all(['a1', 'a7'], gap('a7')), 'group g2; component a3; -component a4; group g5; component a6; end; '
+    + 'end; import a1; component a7; rollback; component a8; -group g9; component a10; end');
+  // A group and a node within it: the group alone, with all of it; into another group.
+  assert.equal(all(['g5', 'a6', 'a7'], intoPlace(rows.find((r) => r.id === 'g9')!)), 'import a1; group g2; '
+    + 'component a3; -component a4; end; rollback; component a8; -group g9; component a10; group g5; component a6; '
+    + 'end; component a7; end');
+  // Three into a group's start, one of them from inside it.
+  assert.equal(all(['a1', 'a4', 'a7'], gap('a3')), 'group g2; import a1; -component a4; component a7; '
+    + 'component a3; group g5; component a6; end; end; rollback; component a8; -group g9; component a10; end');
+  // None: within one of them; all there already; nothing known.
+  assert.deepEqual(movesEdit(T, ['g2', 'a7'], gap('a6')), []);
+  assert.deepEqual(movesEdit(T, ['a3', 'a4'], gap('a3')), []);
+  assert.deepEqual(movesEdit(T, ['a3', 'a4'], gap('g5')), []);
+  assert.deepEqual(movesEdit(T, ['zz'], gap('a1')), []);
+  assert.deepEqual(movesEdit(T, ['a1', 'g2'], gap('a6')), []);
+  // Not none: side by side in their group, the place at those indices in another; the same indices in two groups.
+  assert.equal(all(['a3', 'a4'], gap('g2')), 'import a1; component a3; -component a4; group g2; group g5; '
+    + 'component a6; end; end; component a7; rollback; component a8; -group g9; component a10; end');
+  assert.equal(all(['a1', 'a4'], gap('a1')), 'import a1; -component a4; group g2; component a3; group g5; '
+    + 'component a6; end; end; component a7; rollback; component a8; -group g9; component a10; end');
+  // One alone is moveEdit's.
+  assert.deepEqual(movesEdit(T, ['a1'], gap('a7')), [moveEdit(T, 'a1', gap('a7'))]);
+});
+
+test('several moved together: the one the tree refuses ends them', () => {
+  // a2 places what a1 makes; a1 and a3 dragged below a2: a1's move is refused (a2 needs it), and is the last.
+  const t = tree('component a1 "C"\ninstantiate a2 a1.1\ncomponent a3 "D"\n');
+  const rows = optreeRows(t, undefined);
+  const edits = movesEdit(t, ['a1', 'a3'], gapPlace(t, rows, rows.length));
+  assert.deepEqual(edits, [{ op: 'move', id: 'a1', at: { index: 2 } }]);
+  assert.ok(isEditFault(applyEdits(t, edits)));
 });
 
 test('no move: where it stands, into itself, an unknown node', () => {
