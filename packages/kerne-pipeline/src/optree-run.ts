@@ -31,7 +31,7 @@ export interface PartOrigin {
 const byId = new WeakMap<Scene, Map<number, number>>();
 
 /** A fragment's part index by the number a graft of it gives the part (its id in the graft's copy). */
-function indexOf(fragment: Scene, id: number): number | undefined {
+export function partIndexOf(fragment: Scene, id: number): number | undefined {
   let m = byId.get(fragment);
   if (!m) {
     // (As the executor's graft numbers them: a copy given ids where it lacks them.)
@@ -59,7 +59,7 @@ export function partOrigins(scene: Scene, names: Names, fragmentOf: (operation: 
     const ref = names.refOf(p.id);
     const fragment = ref && fragmentOf(ref.operation);
     if (!ref || !fragment) return undefined;
-    const index = indexOf(fragment.scene, ref.number);
+    const index = partIndexOf(fragment.scene, ref.number);
     const key = index === undefined ? undefined : fragment.partKeys[index];
     if (index === undefined || key === undefined) return undefined;
     const f = fragment.scene.parts[index]!;

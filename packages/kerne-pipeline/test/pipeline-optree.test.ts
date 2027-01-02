@@ -7,11 +7,12 @@ import '../../cad-scene/test/host-modules.ts';
 import { identity, NO_MESH_JUDGE, RECORDS_VERSION, type Scene, setMeshJudge, sha256, type TessellatorInfo }
   from '@ncotb/cad-scene';
 import { readContainer, writeContainer } from '@ncotb/kerne-file';
-import { anchorsOf, type LedgerReport, type Outcome, parseOptree } from '@ncotb/kerne-optree';
+import { anchorsOf, type DetailReport, type LedgerReport, type Outcome, parseOptree } from '@ncotb/kerne-optree';
 import { isRefused, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { cube } from '../../cad-brep/test/models.ts';
 import { decodeBlob } from '../src/blobs.ts';
 import { DecodeError, decodeWorkEvent } from '../src/client-events.ts';
+import type { HeldDetail } from '../src/details.ts';
 import { DEFAULT_EXPORT } from '../src/export-formats.ts';
 import { exportModel } from '../src/export-model.ts';
 import { buildOf } from '../src/pipeline.ts';
@@ -474,15 +475,18 @@ test('a text saved alone gives the names back: anchors written, matched by a loa
   assert.deepEqual(out2[1]!.problem!.data, { operation: 'a2', name: 'a1.3', why: 'never' });
 });
 
-test('ran.rewrites: the matcher\'s pairs an override or the selection holds, in order, each once; a swap whole',
-  async () => {
-    let calls = 0;
-    const matchDetails = () => {
+test('ran.rewrites: the matcher\'s pairs an override or the selection holds, in order, each once; a swap whole; '
+  + 'its reports in the outcome', async () => {
+    let calls = 0, asked: readonly HeldDetail[] = [];
+    const report: DetailReport = { part: 'a1.9', lost: ['faces/face#7'], candidateAt: Int32Array.of(0, 1),
+      candidates: ['faces/face#8'], overlapSkipped: 1, ended: false };
+    const matchDetails = async (_op: string, _e: unknown, _n: unknown, held: readonly HeldDetail[]) => {
       calls++;
-      return [['a1.9', 'faces/face#13', 'faces/face#20'], ['a1.9', 'faces/face#12', 'faces/face#13'],
+      asked = held;
+      return { moved: [['a1.9', 'faces/face#13', 'faces/face#20'], ['a1.9', 'faces/face#12', 'faces/face#13'],
         ['a1.9', 'faces/face#12', 'faces/face#14'], ['a1.9', 'faces/face#5', 'faces/face#6'],
         ['a1.9', 'faces/face#7', ''], ['a1.9', 'faces/face#15', 'faces/face#15'],
-        ['a1.8', 'faces/face#1', 'faces/face#2']] as [string, string, string][];
+        ['a1.8', 'faces/face#1', 'faces/face#2']] as [string, string, string][], report: [report] };
     };
     const { sv, u, hu } = await remade({ matchDetails });
     assert.equal(calls, 0);
@@ -495,6 +499,11 @@ test('ran.rewrites: the matcher\'s pairs an override or the selection holds, in 
     assert.deepEqual(ran.rewrites, [['a1.9', 'faces/face#12', 'faces/face#13'],
       ['a1.9', 'faces/face#13', 'faces/face#20']]);
     assert.equal(calls, 1);
+    // Asked of the details held below the import's parts only (the appearance's, then the selection's), each once.
+    assert.deepEqual(asked.map((h) => [h.part, h.number, h.detail]), [['a1.9', 9, 'faces/face#13'],
+      ['a1.9', 9, 'faces/face#12'], ['a1.9', 9, 'faces/face#7'], ['a1.9', 9, 'faces/face#15']]);
+    const a1 = outcomesOf(sv, sv.said.get(changed!.work)!).find((o) => o.operation === 'a1')!;
+    assert.deepEqual(a1.details, [report]);
     // Decoded for a client as said.
     const fetch = async (h: string) => sv.blobs.kept.get(h)!.bytes.slice();
     const decoded = await decodeWorkEvent(ran, fetch) as { rewrites?: unknown };

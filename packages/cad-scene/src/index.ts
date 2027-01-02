@@ -77,6 +77,8 @@ export { type JudgedMesh, type JudgeMeshRequest, judgeMeshHere, judgeMeshJob, ty
   poolJudge } from './judge-mesh.ts';
 export { poolTidier, type Tidied, type Tidier, tidyHere, tidyingOf, tidyJob, type TidyOptions, type TidyRequest,
   tidyResult, type TidyRunner, tidySteps } from './tidy.ts';
+export { DETAIL_TIERS, DETAIL_WORK_PER_ROW, detailMatchJob, type DetailMatchInput, type DetailMatchOutput,
+  type DetailSide, DETAIL_FALLBACK_TOLERANCE, matchPartDetails, OVERLAP_SAMPLES } from './detail-match.ts';
 export { againstHealedMessage, orientResult, shellsOriented, type Turned, turnedMessage, woundClosed, wrongShells }
   from './orient.ts';
 export { meshingLimits, TARGET_SLOTS, tessellateScene, tessellationParameters, toMesh, type TessellateOptions,

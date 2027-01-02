@@ -103,11 +103,14 @@ export function oursFromTree(root: ModelFile, world: (item: number) => { object:
   // (The scene's root parts first, as the exporter writes them.)
   const roots = [...partsOf(tree.parts, identity()), ...tree.roots.flatMap((r) => node(r, identity()) ?? [])];
   if (bad) warn('import.ourTree', { problem: 'unread', count: bad });
-  return sceneFromTree({ name: '', matrix: identity(), visible: true, extras: { unit: 'millimetre', up: 'z',
+  // (Its faces are by colour, numbered as buildMesh numbers them: not the ids they were written with.)
+  const read = sceneFromTree({ name: '', matrix: identity(), visible: true, extras: { unit: 'millimetre', up: 'z',
     ...(obj(tree.properties) ? { properties: tree.properties } : {}),
     ...(tree.bounds !== undefined ? { bounds: tree.bounds } : {}),
     ...(tree.sourceUnit !== undefined ? { sourceUnit: tree.sourceUnit } : {}),
     ...(tree.nextId !== undefined ? { nextId: tree.nextId } : {}),
     ...(tree.materialIds !== undefined ? { materialIds: tree.materialIds } : {}) }, meshes: [], children: roots },
     { frame: identity(), properties: own });
+  for (const p of read.scene.parts) delete p.detailIdsKept;
+  return read;
 }

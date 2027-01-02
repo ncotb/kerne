@@ -41,6 +41,7 @@ import { type Anchor, anchorsOf, Executor, isProblem, leaves, type Names, type O
 import { type Effect, type Json, type Outcome, type Override, type Pipeline, recordsOf, type WorkEvent,
   type WorkHost } from '@ncotb/kerne-session';
 import { formatOf, type ModelInput } from '@ncotb/importers';
+import { DEFAULT_TIMEOUT_MS, type KernePoolBase } from '@ncotb/kerne-workers';
 import type { GltfImportOptions } from '@ncotb/gltf-import';
 import type { TextEncoding } from '@ncotb/step-import';
 import { BlobError, decodeBlob, encodeBlob, encodeMesh } from './blobs.ts';
@@ -53,6 +54,7 @@ import { type FileNote, fileNote } from './file-codes.ts';
 import { FragmentError, type Fragment, Fragments, healRest, importKeys, importRunner, prepareImports }
   from './fragment.ts';
 import type { ImportParams } from './import-op.ts';
+import { type FragmentDetails, fragmentDetails, type HeldDetail } from './details.ts';
 import { anchorsToSave, splitKey } from './ledger.ts';
 import { type KeptPart, keepParams, MeshKeep } from './mesh-keep.ts';
 import { firstPaths, type PartOrigin, partOrigins, stretchNeeds, withSlots } from './optree-run.ts';
@@ -65,7 +67,7 @@ import { chooseExportMeshes, chooseFiles, edgesOf, handOver, isLent, loadModelIn
   from './model-load.ts';
 import { OpenError } from './open-error.ts';
 import type { PartModel } from './part-model.ts';
-import { slotOf, type TessellationSettings } from './settings.ts';
+import { slotOf, type TessellationSettings, TIDY_MODULE } from './settings.ts';
 import { shownEditsOf } from './shown.ts';
 import type { Tessellation } from './tessellation.ts';
 
@@ -142,14 +144,15 @@ export interface PipelineOptions {
   /** The opacity of a revealed node's ghosts in exports (shownEditsOf). */
   revealAlpha?: number;
   /**
-   * What became of the details below an import's parts (faces, edges: `faces/face#12`) when it was made again from
-   * other source bytes: triples of a part's stable name and a detail before and after, a detail lost in none. The
-   * part is the last name of the path a key names it by (splitKey's last name: `a1.9` of `a1.6/a1.9/faces/face#12`),
-   * so a triple rewrites every key that ends at that part whatever the placements above it; the detail the rest of
-   * the key. None by default: nothing yet matches details.
+   * What became of the details below an import's parts (faces, edges: `faces/face#12`) that keys hold, when it was
+   * made again from other source bytes: triples of a part's stable name and a detail before and after for those found
+   * at another id, and per part the lost with their candidates. The part is the last name of the path a key names it
+   * by (splitKey's last name: `a1.9` of `a1.6/a1.9/faces/face#12`), so a triple rewrites every key that ends at that
+   * part whatever the placements above it; the detail the rest of the key. By default fragmentDetails, each part's
+   * job in the pool's workers (details.ts).
    */
-  matchDetails?: (operation: string, earlier: Fragment, now: Fragment) => [part: string, before: string,
-    after: string][];
+  matchDetails?: (operation: string, earlier: Fragment, now: Fragment, held: readonly HeldDetail[]) =>
+    Promise<FragmentDetails>;
 }
 
 /** What the pipeline holds as the page would: a copy of the scene, its parts' models, the parts with found edges. */
@@ -553,29 +556,49 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
    * bytes than the one the last `ran` said for them (the keys are that one's: a run stopped before its `ran` moved
    * nothing): only each (part, detail) an override's or the selection's key holds, ordered by part then detail, each
    * once; a detail lost (no `after`) or unmoved none. Said whatever started the run: the session keeps them only for
-   * an edit's.
+   * an edit's. Beside them, each such import's reports of the details lost (its outcome's `details`). Asked before
+   * the run's meshing, so only the earlier parts have meshes (the keep's, under `params`): their arrays borrowed from
+   * the holder for the jobs where they're lent, and lent again after.
    */
-  function detailRewrites(host: WorkHost, tree: Optree): [string, string, string][] {
-    if (!opts.matchDetails) return [];
-    const heldPairs = new Set<string>();
+  async function detailRewrites(host: WorkHost, tree: Optree, pool: Pick<KernePoolBase, 'run'>, params: string):
+    Promise<{ rewrites: [string, string, string][]; reports: Map<string, FragmentDetails['report']> }> {
+    const reports = new Map<string, FragmentDetails['report']>();
+    const heldBy = new Map<string, HeldDetail[]>(), seen = new Set<string>();
     for (const key of [...host.shared.overrides.keys(), ...host.shared.selection]) {
       const { names, detail } = splitKey(key), last = names[names.length - 1];
-      if (last && detail) heldPairs.add(`${last.operation}.${last.number}\u0000${detail}`);
+      if (!last || !detail) continue;
+      const part = `${last.operation}.${last.number}`;
+      if (seen.has(`${part}\u0000${detail}`)) continue;
+      seen.add(`${part}\u0000${detail}`);
+      heldBy.set(last.operation, [...heldBy.get(last.operation) ?? [], { part, number: last.number, detail }]);
     }
-    if (!heldPairs.size) return [];
+    if (!heldBy.size) return { rewrites: [], reports };
+    const borrowed = new Set<Mesh>();
+    const meshOf = (key: string) => {
+      const m = st.keep.get(key, params)?.mesh;
+      if (m && isLentMesh(m)) for (const b of lendBack((part) => st.keys[part] === key)) borrowed.add(b);
+      return m && !isLentMesh(m) ? m : undefined;
+    };
+    const limits = { timeoutMs: DEFAULT_TIMEOUT_MS, cpuTimeoutMs: DEFAULT_TIMEOUT_MS };
     const out: [string, string, string][] = [];
-    for (const { operation: { id: op, type }, runs } of leaves(tree.nodes)) {
-      const was = type === 'import' && runs ? st.saidRan.get(op) : undefined;
-      if (!was) continue;
-      const now = st.fragments.latest(op);
-      if (!now || now === was.fragment || st.fragments.latestSource(op) === was.source) continue;
-      for (const t of opts.matchDetails(op, was.fragment, now)) {
-        const moved = t[2] !== undefined && t[2] !== '' && t[2] !== t[1];
-        if (moved && heldPairs.has(`${t[0]}\u0000${t[1]}`)) out.push([t[0], t[1], t[2]]);
+    try {
+      for (const { operation: { id: op, type }, runs } of leaves(tree.nodes)) {
+        const was = type === 'import' && runs ? st.saidRan.get(op) : undefined, held = heldBy.get(op);
+        if (!was || !held) continue;
+        const now = st.fragments.latest(op);
+        if (!now || now === was.fragment || st.fragments.latestSource(op) === was.source) continue;
+        const r = opts.matchDetails ? await opts.matchDetails(op, was.fragment, now, held)
+          : await fragmentDetails(was.fragment, now, held, { store: st.store, meshOf, pool, limits,
+            module: TIDY_MODULE });
+        if (r.report.length) reports.set(op, r.report);
+        for (const t of r.moved) if (t[2] !== '' && t[2] !== t[1] && seen.has(`${t[0]}\u0000${t[1]}`)) out.push(t);
       }
+    } finally {
+      for (const m of borrowed) if (!isLentMesh(m)) lendMesh(m);
     }
     out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-    return out.filter((t, i) => i === 0 || t[0] !== out[i - 1]![0] || t[1] !== out[i - 1]![1]);
+    return { rewrites: out.filter((t, i) => i === 0 || t[0] !== out[i - 1]![0] || t[1] !== out[i - 1]![1]),
+      reports };
   }
 
   /** What an import whose fragment couldn't be made says (import.failed), its error's code where it has one. */
@@ -688,8 +711,13 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       }
       st.names = result.names;
       const ran: WorkEvent = { type: 'ran' };
-      const rewrites = detailRewrites(host, tree);
+      const { rewrites, reports } = await detailRewrites(host, tree, pool, params);
+      if (cancelled()) return 'cancelled';
       if (rewrites.length) ran.rewrites = rewrites;
+      for (const o of result.outcomes) {
+        const r = reports.get(o.operation);
+        if (r) o.details = r;
+      }
       for (const { operation: op, runs } of leaves(tree.nodes)) {
         const f = op.type === 'import' && runs ? st.fragments.latest(op.id) : undefined;
         if (f) st.saidRan.set(op.id, { fragment: f, source: st.fragments.latestSource(op.id) });

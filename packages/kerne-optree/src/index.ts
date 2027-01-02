@@ -3,5 +3,5 @@
 
 export * from './text.ts';
 export { Executor, graftRunner, structuralRunner } from './run.ts';
-export type { ExecutorOptions, Graft, LedgerReport, Outcome, Reference, Result, RunContext, Runner, Status }
-  from './run.ts';
+export type { DetailReport, ExecutorOptions, Graft, LedgerReport, Outcome, Reference, Result, RunContext, Runner,
+  Status } from './run.ts';

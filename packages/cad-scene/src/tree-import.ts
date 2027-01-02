@@ -379,7 +379,11 @@ function ourPart(ch: TreeNode, b: Builder): number {
 function ourPlacement(ch: TreeNode, ref: PartRef, b: Builder, path: number[], r: number): void {
   const part = b.parts[ref.part]!;
   const read = ourMesh(ch, b);
-  part.meshesFromFile ??= [ourFileMesh(read.mesh, ch.extras?.mesh, b)];
+  if (!part.meshesFromFile) {
+    part.meshesFromFile = [ourFileMesh(read.mesh, ch.extras?.mesh, b)];
+    // (Faces our extras name: the ids they were written with, kept.)
+    if (read.mesh.faces.length) part.detailIdsKept = true;
+  }
   b.appearance(ref.part, read.appearance, path, r);
   if (!ch.visible) b.overrides.push({ path, ref: r, visible: false, sources: [] });
 }

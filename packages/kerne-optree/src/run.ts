@@ -36,6 +36,32 @@ export interface Outcome {
   references: Reference[];
   /** How its numbering went against what an earlier run of it gave, where its runner reports that (an import). */
   ledger?: LedgerReport;
+  /**
+   * What became of the details below its parts that keys hold (faces, edges: `faces/face#12`), where it was made again
+   * from other source bytes: one report per part with a detail lost, or whose matching was cut short.
+   */
+  details?: DetailReport[];
+}
+
+/** An import's held details below one part that weren't found when it was made again, with their candidates. */
+export interface DetailReport {
+  /** The part's stable name (`a1.9`). */
+  part: string;
+  /** The details not found, in the order held (`faces/face#12`). */
+  lost: string[];
+  /**
+   * Where each lost detail's candidates (the details now it tied with, or that overlap it) start in `candidates`, as
+   * LedgerReport's: one more than `lost`, or empty where none has any.
+   */
+  candidateAt: Int32Array;
+  /** The candidates of every lost detail, one after another. */
+  candidates: string[];
+  /** The faces the overlap tier couldn't try for want of the earlier part's mesh (held, or under held edges). */
+  overlapSkipped: number;
+  /** Whether the matching's work budget stopped it (some details lost for that alone). */
+  ended: boolean;
+  /** Where the part's matching failed (its job's time limits, a lost worker): the error's code; every detail lost. */
+  failed?: string;
 }
 
 /**

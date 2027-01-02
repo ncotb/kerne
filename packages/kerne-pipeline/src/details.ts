@@ -1,0 +1,112 @@
+// The details below an import's parts (faces, edges, vertices, curves, points) carried when the import is made again
+// from other source bytes: for each (part, detail) a key holds, the part's detail now that is the same thing, or
+// none, with candidates (cad-scene's matchPartDetails, run per part as a pool job). A part is the same where the node
+// matcher carried its number (ledger.ts); a part whose geometry key is the same keeps every detail's id, no job.
+
+import type { DetailMatchInput, DetailMatchOutput, DetailSide, Mesh, Part } from '@ncotb/cad-scene';
+import type { DetailReport } from '@ncotb/kerne-optree';
+import type { KernePoolBase } from '@ncotb/kerne-workers';
+import type { Fragment } from './fragment.ts';
+import { partIndexOf } from './optree-run.ts';
+import type { PartStore } from './part-store.ts';
+
+/** cad-scene's job in the pool's workers (its module: TIDY_MODULE's key). */
+export const DETAIL_JOB_EXPORT = 'detailMatchJob';
+
+/** A detail a key holds below a part of an import. */
+export interface HeldDetail {
+  /** The part's stable name (`a1.9`). */
+  part: string;
+  /** Its number in its import (the name's). */
+  number: number;
+  /** The detail below it (`faces/face#12`). */
+  detail: string;
+}
+
+/** What became of an import's held details: the moved ones as triples, and per part the lost with candidates. */
+export interface FragmentDetails {
+  /** [part, before, after] for each held detail found at another id. */
+  moved: [part: string, before: string, after: string][];
+  /** Per part with a held detail: the lost ones and their candidates, the overlap tier's skips, the budget's end. */
+  report: DetailReport[];
+}
+
+/** What the matching reads beside the fragments: the store, the earlier parts' kept meshes, the pool and its module. */
+export interface DetailDeps {
+  /** The part store the fragments' parts' geometry is in. */
+  store: Pick<PartStore, 'get'>;
+  /** The earlier part's mesh (the keep's, its arrays here) by its geometry key; undefined where none is. */
+  meshOf: (key: string) => Mesh | undefined;
+  /** The pool each part's job runs in. */
+  pool: Pick<KernePoolBase, 'run'>;
+  /** Each job's limits on wall and CPU time (ms, 0 none). */
+  limits: { timeoutMs: number; cpuTimeoutMs: number };
+  /** The specifier the workers import cad-scene by (TIDY_MODULE). */
+  module: string;
+}
+
+/** A part of a fragment by its number (the one a graft gives it: partIndexOf), with its geometry key. */
+function partOf(f: Fragment, number: number): { part: Part; key: string | undefined } | undefined {
+  const k = partIndexOf(f.scene, number);
+  return k === undefined ? undefined : { part: f.scene.parts[k]!, key: f.partKeys[k] };
+}
+
+/**
+ * One side of a part as the job takes it: its B-rep model's buffer (the store's: the pool's input is copied to the
+ * worker, not transferred, so the store's own is never detached), or its file meshes.
+ */
+function sideOf(deps: DetailDeps, p: { part: Part; key: string | undefined }, withMesh: boolean): DetailSide {
+  const g = p.key === undefined ? undefined : deps.store.get(p.key);
+  const model = (g?.brep ?? p.part.brep)?.model.buffer;
+  const mesh = withMesh && p.key !== undefined ? deps.meshOf(p.key) : undefined;
+  return { ...(model ? { model } : { fileMeshes: g?.meshesFromFile ?? p.part.meshesFromFile ?? [] }),
+    ...(mesh ? { mesh } : {}), ...(p.part.detailIdsKept ? { idsKept: true } : {}) };
+}
+
+/** A part's report of `lost`, none with candidates. */
+const bareReport = (part: string, lost: string[], failed?: string): DetailReport => ({ part, lost,
+  candidateAt: new Int32Array(0), candidates: [], overlapSkipped: 0, ended: false, ...(failed ? { failed } : {}) });
+
+/**
+ * The held details of an import made again (`earlier` its fragment the keys are of, `now` the latest) matched, part
+ * by part, each part's job in the pool under its limits; parts in the order of their names, details in the held order.
+ */
+export async function fragmentDetails(earlier: Fragment, now: Fragment, held: readonly HeldDetail[],
+  deps: DetailDeps): Promise<FragmentDetails> {
+  const byPart = new Map<string, HeldDetail[]>();
+  for (const h of held) byPart.set(h.part, [...byPart.get(h.part) ?? [], h]);
+  const moved: FragmentDetails['moved'] = [], report: DetailReport[] = [];
+  const job = { module: deps.module, export: DETAIL_JOB_EXPORT };
+  for (const part of [...byPart.keys()].sort()) {
+    const hs = byPart.get(part)!, number = hs[0]!.number;
+    const was = partOf(earlier, number), is = partOf(now, number);
+    const details = [...new Set(hs.map((h) => h.detail))];
+    if (!was || !is) {
+      // (The part itself lost: each of its details with it.)
+      report.push(bareReport(part, details));
+      continue;
+    }
+    if (was.key !== undefined && was.key === is.key) continue;
+    const input: DetailMatchInput = { was: sideOf(deps, was, true), now: sideOf(deps, is, false), held: details };
+    let r: DetailMatchOutput;
+    try {
+      r = await deps.pool.run<DetailMatchOutput>(job, input, deps.limits);
+    } catch (e) {
+      // (A job that fails (its limits, a lost worker) loses its part's details, not the run: said by the error's code.)
+      const code = (e as { code?: unknown }).code;
+      report.push(bareReport(part, details, typeof code === 'string' ? code : 'error'));
+      continue;
+    }
+    for (const [before, after] of r.moved) moved.push([part, before, after]);
+    const candidateAt = new Int32Array(r.lost.length ? r.lost.length + 1 : 0), candidates: string[] = [];
+    r.lost.forEach((l, k) => {
+      for (const c of l.candidates) candidates.push(c);
+      candidateAt[k + 1] = candidates.length;
+    });
+    if (r.lost.length || r.overlapSkipped || r.ended) {
+      report.push({ part, lost: r.lost.map((l) => l.detail), candidateAt: candidates.length ? candidateAt
+        : new Int32Array(0), candidates, overlapSkipped: r.overlapSkipped, ended: r.ended });
+    }
+  }
+  return { moved, report };
+}

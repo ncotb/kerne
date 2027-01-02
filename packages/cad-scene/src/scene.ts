@@ -269,6 +269,12 @@ export interface Part {
    */
   persistentId?: string;
   /**
+   * Whether its details' ids (its file meshes' faces', edges', curves' and points') are its file's own and kept across
+   * our writes (our own files' with their extras), so the same id in a revision is the same detail; absent where they
+   * are numbered by the file's order (mesh-ids.ts), which a revision can change. Exporters don't write it.
+   */
+  detailIdsKept?: boolean;
+  /**
    * A point near the part's geometry, in its own coordinates: tessellators subtract it before converting to Float32.
    */
   origin: Vec3;
