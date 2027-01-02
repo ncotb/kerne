@@ -2014,15 +2014,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     viewer.capCeiling = n || undefined;
   }));
   // Parts meshed at once, each in a worker: Auto (the device's, workerCount) or a count up to the cores; the viewer's
-  // own, not the meshing's (not in links or replayed: a machine's).
+  // own, not the meshing's (not in links or replayed: a machine's). The viewer that is its own server's client sets
+  // it as its session's `workers` setting, which its pipeline sizes each work's pool by (0: the count it began with).
   const cores = Math.max(1, navigator.hardwareConcurrency || 2);
-  serverOwn.push(step.add({ workers: 0 }, 'workers', { Auto: 0, ...Object.fromEntries(Array.from({ length: cores },
-    (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
-    viewer.workers = n || undefined;
-  }));
+  const workersChoice = { workers: 0 };
+  const workersControl = step.add(workersChoice, 'workers', { Auto: 0, ...Object.fromEntries(Array.from(
+    { length: cores }, (_, i) => [String(i + 1), i + 1])) }).name('Workers').onChange((n: number) => {
+    if (alone) session.send({ type: 'settings', changes: { workers: n } });
+    else viewer.workers = n || undefined;
+  });
+  serverOwn.push(workersControl);
   if (client) {
     for (const c of serverOwn) c.disable();
     serverOwn[0]!.name('Cache (the server\'s)');
+    if (alone) workersControl.enable();
   }
   // The target's levels, criteria, meshing limits and fallback, as kerne-cli convert's --describe-target prints them
   // (keyed as it was first named).
@@ -2870,7 +2875,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       appearanceShown();
     }
     // (Settings and detection's values not this call's own setting: an undo's.)
-    if (ev.type === 'settings' && !sending) assign(ev.changes as Partial<TessellationSettings>);
+    // (But the workers, a machine's: the control's own, below, never among the meshing's settings.)
+    if (ev.type === 'settings' && !sending) {
+      const { workers: _, ...meshing } = ev.changes as Partial<TessellationSettings> & { workers?: unknown };
+      assign(meshing);
+    }
+    if (ev.type === 'settings' && 'workers' in ev.changes) {
+      workersChoice.workers = Number(ev.changes.workers) || 0;
+      workersControl.updateDisplay();
+    }
     if (ev.type === 'detection' && !sending && ev.values) {
       viewer.edgeDetection = { ...ev.values as unknown as EdgeDetection };
       edgeValuesShown(viewer.edgeDetection);
