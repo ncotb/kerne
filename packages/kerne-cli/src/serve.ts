@@ -231,6 +231,7 @@ export async function serve(argv: string[], io: Io, opts: ServeRunOptions = {}):
   let server: Server;
   try {
     server = await startServer({ pipeline, host, port, ...(settings ? { session: { settings } } : {}),
+      ...(own ? { hostSettings: own.hostSettings } : {}),
       ...(tls ? { tls } : {}), auth,
       roots: (o.root ?? []).map((r) => path.resolve(r)), ...(client !== undefined ? { client } : {}),
       ...(uploadLimit !== undefined ? { uploadLimit } : {}), ...(uploadTotal !== undefined ? { uploadTotal } : {}),

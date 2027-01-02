@@ -105,7 +105,20 @@ export interface TessellationSettings {
    * for each load, as capCeiling, never in the address or a recording.
    */
   handheld?: boolean;
+  /**
+   * The pool's workers for this work (workersOf): 0 or absent, the pipeline's own (PipelineOptions.workers). It
+   * changes how fast, never what: no key, tessParams or saved file holds it (mesh-keep.ts' keepParams skips it). A
+   * host may own it (PipelineOptions.hostSettings), a client's then never reaching the work.
+   */
+  workers?: number;
 }
+
+/**
+ * The workers a work asks of the pool: the settings' where a whole number above 0, else `base`, the pipeline's own
+ * (0, absent, or any other value: the default).
+ */
+export const workersOf = (s: Pick<TessellationSettings, 'workers'>, base: number): number =>
+  Number.isInteger(s.workers) && s.workers! > 0 ? s.workers! : base;
 
 /** The fixes as cad-heal has them by default. */
 export function defaultFixes(): Record<HealFix, boolean> {

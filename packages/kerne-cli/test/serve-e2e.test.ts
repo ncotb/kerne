@@ -189,7 +189,8 @@ test('serve e2e: a user whose socket drops while the file loads joins again, hol
   }
 });
 
-test('serve e2e: the command line makes serve\'s own pipeline: its backends and settings said; stopped, exit 0',
+test('serve e2e: the command line makes serve\'s own pipeline: its backends and settings said, its workers its own '
+  + '(never in the session\'s settings, a client\'s refused); stopped, exit 0',
   async () => {
   const stop = new AbortController();
   let serving!: (s: Server) => void;
@@ -200,6 +201,11 @@ test('serve e2e: the command line makes serve\'s own pipeline: its backends and 
   try {
     assert.deepEqual((await request(s, '/session.json')).body?.backends, ['kerne', 'smlib']);
     assert.equal(s.session.shared.settings.get('backend'), 'kerne');
+    assert.equal(s.session.shared.settings.has('workers'), false);
+    const c = await connect(s), id = c.send({ type: 'settings', changes: { workers: 3 } });
+    const r = await c.until((m) => m.type === 'refused' && m.id === id) as Extract<ServerMessage, { type: 'refused' }>;
+    assert.deepEqual([r.refusal.code, r.refusal.data], ['serve.hostSetting', { setting: 'workers' }]);
+    await c.close();
   } finally {
     stop.abort();
     assert.equal(await ran, 0);

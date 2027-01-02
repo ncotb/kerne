@@ -92,6 +92,39 @@ test('serve: refusals to their sender alone, by code: the session\'s, a path out
   }
 });
 
+test('serve: a settings command naming a setting the host owns is refused whole (serve.hostSetting); others taken',
+  async () => {
+  const { s } = await server({ hostSettings: ['workers'], session: { settings: { profile: 'medium' } } });
+  try {
+    const a = await connect(s);
+    const ids = [a.send({ type: 'settings', changes: { workers: 3 } }),
+      a.send({ type: 'settings', changes: { profile: 'fine', workers: null } })];
+    await a.until(() => refusals(a).length === ids.length);
+    assert.deepEqual(refusals(a), [[ids[0], 'serve.hostSetting'], [ids[1], 'serve.hostSetting']]);
+    const r = a.messages.find((m) => m.type === 'refused' && m.id === ids[1]) as Extract<ServerMessage,
+      { type: 'refused' }>;
+    assert.deepEqual(r.refusal.data, { setting: 'workers' });
+    // Refused whole: the profile it also named unchanged, nothing of workers set.
+    assert.equal(s.session.shared.settings.get('profile'), 'medium');
+    assert.equal(s.session.shared.settings.has('workers'), false);
+    // One naming no setting of the host's is taken.
+    const ok = a.send({ type: 'settings', changes: { profile: 'fine' } });
+    await a.until((m) => m.type === 'taken' && m.id === ok);
+    assert.equal(s.session.shared.settings.get('profile'), 'fine');
+  } finally {
+    await s.close();
+  }
+  // With none (the default), the same command is taken.
+  const { s: t } = await server();
+  try {
+    const a = await connect(t), id = a.send({ type: 'settings', changes: { workers: 3 } });
+    await a.until((m) => m.type === 'taken' && m.id === id);
+    assert.equal(t.session.shared.settings.get('workers'), 3);
+  } finally {
+    await t.close();
+  }
+});
+
 test('serve: each command taken is answered to its sender alone, after its events; a refused one gets no taken',
   { timeout: 20_000 }, async () => {
   const { s, p } = await server();

@@ -27,10 +27,11 @@ export interface KeptPart {
  * The parameters meshing's results depend on, as one string: the settings without healing's (an optree's import says
  * how its parts are healed, and healing changes a part's content, so its key: a part healed otherwise is another
  * entry), the importers' choices but
- * `octNormals` (an import's line says them; `octNormals` is the meshing's too) and whether the cache is used.
+ * `octNormals` (an import's line says them; `octNormals` is the meshing's too), whether the cache is used, and the
+ * workers (how fast, not what).
  */
 export function keepParams(settings: TessellationSettings): string {
-  const skip = new Set<string>(['heal', 'healFixes', 'healFit', 'cache',
+  const skip = new Set<string>(['heal', 'healFixes', 'healFit', 'cache', 'workers',
     ...Object.keys(DEFAULT_IMPORT_CHOICES).filter((k) => k !== 'octNormals')]);
   const kept = Object.keys(settings).filter((k) => !skip.has(k)).sort()
     .map((k) => [k, (settings as unknown as Record<string, unknown>)[k]]);

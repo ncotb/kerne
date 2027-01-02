@@ -67,7 +67,7 @@ import { chooseExportMeshes, chooseFiles, edgesOf, handOver, isLent, loadModelIn
   from './model-load.ts';
 import { OpenError } from './open-error.ts';
 import type { PartModel } from './part-model.ts';
-import { slotOf, type TessellationSettings, TIDY_MODULE } from './settings.ts';
+import { slotOf, type TessellationSettings, TIDY_MODULE, workersOf } from './settings.ts';
 import { shownEditsOf } from './shown.ts';
 import type { Tessellation } from './tessellation.ts';
 
@@ -128,8 +128,13 @@ function ownOverrides(v: unknown): [string, Override][] {
 export interface PipelineOptions {
   /** The pools and cache (tessellation.ts' Tessellation, with the host's pool and store). */
   tessellation: Pick<Tessellation, 'get' | 'describe' | 'dispose'>;
-  /** The pool's workers. */
+  /** The pool's workers, where a work's settings ask no other (TessellationSettings.workers). */
   workers: number;
+  /**
+   * The settings the host owns: each taken from `defaults` (or left unset where they have none) whatever a session's
+   * settings say, so a client's never reaches the work (serve's `workers`).
+   */
+  hostSettings?: readonly (keyof TessellationSettings)[];
   /**
    * The settings a session's lay over: the same the host starts its session with (SessionOptions.settings), so a
    * setting nobody set is the same here and on every client.
@@ -301,8 +306,16 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
   let running: Run | undefined;
   const runs = new Map<number, Run>();
 
-  const settingsOf = (host: WorkHost): TessellationSettings => ({ ...opts.defaults,
-    ...Object.fromEntries(host.shared.settings) } as TessellationSettings);
+  const settingsOf = (host: WorkHost): TessellationSettings => {
+    const s = { ...opts.defaults, ...Object.fromEntries(host.shared.settings) } as Record<string, unknown>;
+    for (const k of opts.hostSettings ?? []) {
+      if (k in opts.defaults) s[k] = opts.defaults[k];
+      else delete s[k];
+    }
+    return s as unknown as TessellationSettings;
+  };
+  /** The workers a work with these settings asks of the pool. */
+  const workersFor = (s: TessellationSettings) => workersOf(s, workers);
   const detectionOf = (host: WorkHost): EdgeDetection => {
     const d = host.shared.detection as unknown as EdgeDetection | null;
     return d && typeof d === 'object' && !detectionProblem(d) ? { angle: d.angle, grid: d.grid } : DEFAULT_DETECTION;
@@ -631,7 +644,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     for (const n of needs) {
       if (cancelled()) return;
       const scene = meshableCopy(n.fragment.scene);
-      await meshModelIn(scene, { ...settings, heal: false }, workers, tessellation, (ev) => {
+      await meshModelIn(scene, { ...settings, heal: false }, workersFor(settings), tessellation, (ev) => {
         if ('part' in ev && ev.part === n.index) keepFrom(n.key, params, ev);
       }, cancelled, Promise.resolve(), undefined, [], new Set(), [n.index]);
     }
@@ -648,7 +661,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     const settings = settingsOf(host), failed = await oracle, slot = slotOf(settings), params = keepParams(settings);
     const s = sayer(run, host, settings, failed);
     try {
-      const { pool, workers: n, tess } = await tessellation.get(settings, workers);
+      const { pool, workers: n, tess } = await tessellation.get(settings, workersFor(settings));
       if (cancelled()) return 'cancelled';
       const build = buildOf(tess.info);
       const keys = await importKeys(tree);
@@ -775,11 +788,11 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         s.emit(ev);
       };
       const plain = scene.parts.flatMap((p, i) => (!p.brep && !held.has(i) && p.meshesFromFile?.length ? [i] : []));
-      const said = plain.length ? await chooseFiles(scene, settings, workers, tessellation, emit, cancelled,
-        detectionOf(host), true, plain) : [];
+      const said = plain.length ? await chooseFiles(scene, settings, workersFor(settings), tessellation, emit,
+        cancelled, detectionOf(host), true, plain) : [];
       if (cancelled()) return 'cancelled';
-      await meshModelIn(scene, { ...settings, heal: false }, workers, tessellation, emit, cancelled,
-        Promise.resolve(), detectionOf(host), said, new Set(), partsLackingMesh(scene, slot));
+      await meshModelIn(scene, { ...settings, heal: false }, workersFor(settings), tessellation, emit,
+        cancelled, Promise.resolve(), detectionOf(host), said, new Set(), partsLackingMesh(scene, slot));
     } finally {
       await s.flush();
     }
@@ -809,7 +822,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       else todo.set(k.key, { fragment: f, ops: [op], params: k.params });
     }
     if (!todo.size) return;
-    const { pool, workers: n } = await tessellation.get(settingsOf(host), workers);
+    const now = settingsOf(host), { pool, workers: n } = await tessellation.get(now, workersFor(now));
     for (const [key, t] of todo) {
       if (cancelled()) return;
       const healed = await healRest(t.fragment, t.params, { pool, workers: n, store: st.store, cancelled });
@@ -844,8 +857,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     const text = 'packed' in bytes ? loaded.container!.text! : bytes.text;
     forget(loaded);
     // (The tessellator the run after meshes with: its pool made here, the run's the same.)
-    const { tess } = await tessellation.get(settingsOf(host), workers);
-    await fromContainer(loaded, settingsOf(host), buildOf(tess.info));
+    const now = settingsOf(host), { tess } = await tessellation.get(now, workersFor(now));
+    await fromContainer(loaded, now, buildOf(tess.info));
     host.say({ type: 'tree', text: new TextDecoder().decode(text) });
     if (loaded.problems.length) {
       return { outcome: 'failed', detail: { code: 'parse', problems: loaded.problems as unknown as Json } };
@@ -965,8 +978,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     const src = { input, edges: detectionOf(host), ...(source.subtree ? { subtree: source.subtree } : {}),
       ...(source.encoding ? { encoding: source.encoding } : {}) };
     try {
-      await loadModelIn(src, settings, workers, tessellation, (ev) => s.emit(ev), cancelled, opts.gltf ?? {},
-        (scene) => { if (!cancelled()) last = { scene, settings }; });
+      await loadModelIn(src, settings, workersFor(settings), tessellation, (ev) => s.emit(ev), cancelled,
+        opts.gltf ?? {}, (scene) => { if (!cancelled()) last = { scene, settings }; });
     } finally {
       await s.flush();
     }
@@ -990,8 +1003,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     // (The B-rep parts' file meshes, to judge again: each given back with its part's files event, or at the end.)
     const borrowed = lendBack((part) => !!last!.scene.parts[part]!.brep, true);
     try {
-      await remeshModelIn(last.scene, settings, workers, tessellation, (ev) => s.emit(ev), cancelled,
-        detectionOf(host), borrowed);
+      await remeshModelIn(last.scene, settings, workersFor(settings), tessellation, (ev) => s.emit(ev),
+        cancelled, detectionOf(host), borrowed);
     } finally {
       for (const m of borrowed) if (!isLentMesh(m)) lendMesh(m);
       await s.flush();
@@ -1047,8 +1060,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       modelsBack();
       needModels(scene, meshable(scene));
       const meshing = r.meshing;
-      const chosen = meshing ? await chooseExportMeshes(scene, { ...settings, ...meshing }, workers, tessellation,
-        (done, total) => s.sayRaw({ type: 'export-progress', done, total }, [], () => {}))
+      const chosen = meshing ? await chooseExportMeshes(scene, { ...settings, ...meshing }, workersFor(settings),
+        tessellation, (done, total) => s.sayRaw({ type: 'export-progress', done, total }, [], () => {}))
         : { meshes: new Map<number, Mesh>(), diagnostics: [] };
       const made = await withExportMeshes(scene, chosen.meshes, async (): Promise<Exported> => {
         const applied = meshing ? applyFailing(scene, meshing.target, r.failing) : undefined;
