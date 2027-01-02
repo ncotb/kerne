@@ -29,5 +29,3 @@ file	part	face	surface	criteria	kept
 ../demos/race-car.stpZ	172374	1037112	bspline	crit-folds:error:8:	
 ../demos/race-car.stpZ	173254	1083355	torus	crit-folds:error:7:	
 ../demos/race-car.stpZ	173462	1091215	torus	crit-folds:error:10:	
-../demos/so101-arm.stpZ	1734	156589	sphere	crit-folds:error:3:	
-../demos/so101-arm.stpZ	1734	156594	sphere	crit-folds:error:3:	

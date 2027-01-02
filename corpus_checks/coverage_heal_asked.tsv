@@ -22,9 +22,6 @@ file	part	face	surface	criteria	kept
 ../demos/race-car.stpZ	172931	1069087	bspline	crit-folds:error:482:	
 ../demos/race-car.stpZ	172949	1071186	bspline	crit-folds:error:5:	
 ../demos/race-car.stpZ	173452	1090930	bspline	crit-folds:error:70:	
-../demos/so101-arm.stpZ	1734	156589	sphere	crit-folds:error:6:	
-../demos/so101-arm.stpZ	1734	156593	sphere	crit-folds:error:6:	
-../demos/so101-arm.stpZ	1734	156594	sphere	crit-folds:error:6:	
 gkv311-opencascade-dataset/step/trj7_b1-ec-214.stp	10	20019	bspline	crit-folds:error:1:	
 gkv311-opencascade-dataset/step/trj8_b1-ec-214.stp	10	19995	bspline	crit-folds:error:1:	
 nist-pmi-models/NIST-PMI-STEP-Files/NIST-PMI-STEP-Files/nist_ftc_07_asme1_ap242-e2.stp	13541	5349	torus	crit-folds:error:5:	
