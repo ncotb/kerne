@@ -665,6 +665,48 @@ TEST_CASE("a strip whose ends are within the tolerance: refined past them (froze
     CHECK_EQ(most > 2, d < 0.4);
   }
 }
+TEST_CASE("an octant of a sphere narrower than the part's tolerance, its loop running to the pole, its equator as near "
+  "the far pole (octantUnderTolerance, octantBothPoles, octantOnePole): wholly at its pole, fanned once "
+  "(fanUnderTolerance), no triangle folded or facing in, its area between the corners' flat triangle's and the "
+  "octant's") {
+  // Every point lies within the tolerance of the north pole, the equator's as near the south: at the nearest pole
+  // every point is at the north one, so the loop is at a pole and fanned from its own points. A loop read as at no
+  // pole gets a ring at the pole, which its clearance put on the equator, its fans then over the boundary's fan.
+  const double pi = std::acos(-1.0);
+  for (const auto& [name, R] : {std::pair{"octantBothPoles", 0.004}, std::pair{"octantUnderTolerance", 0.005},
+         std::pair{"octantOnePole", 0.006}}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartOptions o = options(0.1, 0.26);
+    o.fanUnderTolerance = true;
+    PartMesher pm(m, o);
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  %s: %s\n", name, fm.cause.c_str());
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(!fm.triangles.empty());
+    CHECK(fm.fannedUnderTolerance);
+    double area = 0;
+    int outward = 0, twice = 0;
+    std::set<std::pair<int32_t, int32_t>> sides;
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const Vec3 a = fm.points[fm.triangles[t]], b = fm.points[fm.triangles[t + 1]], c = fm.points[fm.triangles[t + 2]];
+      const Vec3 g = cadgeom::cross(b - a, c - a), centre = (1.0 / 3) * (a + b + c);
+      area += 0.5 * cadgeom::norm(g);
+      // (The sphere's centre is the origin: outward is along the centroid.)
+      if (cadgeom::dot(g, centre) > 0.5 * cadgeom::norm(g) * cadgeom::norm(centre)) outward++;
+      for (int k = 0; k < 3; k++)
+        twice += !sides.insert({fm.triangles[t + k], fm.triangles[t + (k + 1) % 3]}).second;
+    }
+    const int n = static_cast<int>(fm.triangles.size() / 3);
+    const double flat = std::sqrt(3.0) / 2 * R * R;
+    if (outward != n || twice || !(area >= (1 - 1e-9) * flat && area <= pi / 2 * R * R))
+      std::printf("  %s: %d of %d outward, %d sides used twice one way, area %g\n", name, outward, n, twice, area);
+    CHECK_EQ(outward, n);
+    CHECK_EQ(twice, 0);
+    CHECK(area >= (1 - 1e-9) * flat);
+    CHECK(area <= pi / 2 * R * R);
+  }
+}
 TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanned (fanUnderTolerance), else "
   "invalidModel, and said so") {
   // capWithinPole: a cap of radius 0.2 at a pole under an uncertainty of 1, its circle on the pole line in (u, v):

@@ -435,6 +435,32 @@ export function capWithinPole(): BrepBuilder {
 }
 
 /**
+ * An octant of a sphere of radius `R` under an uncertainty of 0.01 (so101-arm's corner rounds, R 0.005): from
+ * (R, 0, 0) along the equator to (0, R, 0), up its meridian to the north pole, down the meridian at u = 0, every point
+ * within R sqrt 2 of the north pole, under the tolerance. The equator's points are as far from the south pole as from
+ * the north; the north pole is 2 R from the south: within the tolerance of it at R 0.004, past it at R 0.006, at it
+ * (to rounding) at R 0.005. Area pi R^2 / 2.
+ */
+export function octantUnderTolerance(R = 0.005): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: 0.01 });
+  const a = b.addVertex({ point: [R, 0, 0] }), c = b.addVertex({ point: [0, R, 0] });
+  const n = b.addVertex({ point: [0, 0, R] });
+  const quarter: [number, number] = [0, Math.PI / 2];
+  // (A meridian at longitude u: from its equator's point, t = 0, to the north pole, t = pi / 2; y = axis x xDir = z.)
+  const meridianR = (u: number) => b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0],
+    axis: [Math.sin(u), -Math.cos(u), 0], xDir: [Math.cos(u), Math.sin(u), 0] }, radius: R });
+  const eq = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: AXIS, radius: R }), start: a, end: c,
+    sameSense: true, range: quarter });
+  const up = b.addEdge({ curve: meridianR(Math.PI / 2), start: c, end: n, sameSense: true, range: quarter });
+  const down = b.addEdge({ curve: meridianR(0), start: a, end: n, sameSense: true, range: quarter });
+  const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: R }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge: eq, orientation: 'forward' },
+      { edge: up, orientation: 'forward' }, { edge: down, orientation: 'reversed' }] }] });
+  sheet(b, face);
+  return b;
+}
+
+/**
  * A lens about the north pole of a sphere of radius 10 under an uncertainty of 0.02 (ftc-23511 #840180's shape): two
  * arcs of radius 1 between vertices 0.02 apart on the sphere, one bowing each way, each one chord within the
  * deflection, the loop two points until each gets a middle sample, and all of it within the tolerance of the pole.
@@ -5078,6 +5104,8 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   planeStripZig: () => planeStrip(0.015, 0.02, true), stripTaco: () => stripTaco(),
   planeStripFine: () => planeStrip(0.005, 0.01, false, 30),
   tinyCap: () => capWithin(0.01), capWithinPole, lensWithinPole, narrowStrip: () => narrowStrip(),
+  octantUnderTolerance: () => octantUnderTolerance(), octantBothPoles: () => octantUnderTolerance(0.004),
+  octantOnePole: () => octantUnderTolerance(0.006),
   narrowStripSmall: () => narrowStrip(0.05, 1e-3), uFold: () => uFold(), uFoldFlat: () => uFold(0),
   uFoldVertex: () => uFold(0, 0.25, 0.13),
   uFoldAway: () => uFold(-0.3), uFoldFar: () => uFold(-3), pcurveShifted, poleLunes, poleLens, curlBack, passBy,
