@@ -31,8 +31,13 @@ import { classesByPosition, splitConcat, type SplitOfBy } from './split.ts';
 import { dropRepeatedIds, isNodeId } from './scene-ids.ts';
 import { giveMeshIds, isMeshId } from './mesh-ids.ts';
 
-/** A node id from our extras, as a node's spread: absent where it isn't a valid one (isNodeId). */
-const idOf = (v: unknown): { id?: number } => (isNodeId(v) ? { id: v } : {});
+/**
+ * A node id from our extras, as a node's spread: its id, and the same as the id the file keeps across revisions
+ * (`persistentId`, which a fragment's matching keeps when the id is carried); absent where it isn't a valid one
+ * (isNodeId).
+ */
+const idOf = (v: unknown): { id?: number; persistentId?: string } => (isNodeId(v) ? { id: v, persistentId: `${v}` }
+  : {});
 
 /** A node's or mesh's extras, as the file holds them (glTF's `extras`); ours where the file is ours. */
 export type TreeExtras = { [key: string]: unknown };
@@ -349,7 +354,7 @@ function ourMesh(node: TreeNode, b: Builder): { mesh: Mesh; appearance: Appearan
 /** A part node's placement: its part reference's own data from our extras, at the node's transform. */
 function placementOf(ch: TreeNode, part: number): PartRef {
   const { index: _, ...own } = placementFrom(ch.extras?.placement);
-  return { part, transform: ch.matrix, ...own };
+  return { part, transform: ch.matrix, ...own, ...(own.id !== undefined ? { persistentId: `${own.id}` } : {}) };
 }
 
 /** Our part node's part, made at its first placement. */

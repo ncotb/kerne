@@ -1,208 +1,32 @@
-// An import's ledger: what each node it made is known by among its fragment's nodes (its keys), and the matching of
-// a fragment made again against an earlier one's keys, or against the anchors a text keeps of them, so the numbers
-// later operations hold keep naming the same things (carryIds, carryAnchors); and the anchors a save writes of the
-// names something refers to (anchorsOfFragment).
+// An import's ledger beside its fragments: the matching of a fragment made again against an earlier one (carryIds),
+// or against the anchors a text keeps of its nodes (carryAnchors), by the node matcher (match.ts); and the anchors a
+// save writes of the names something refers to (anchorsOfFragment, anchorsToSave).
 
-import { type Scene, sceneNodes } from '@ncotb/cad-scene';
+import type { Scene } from '@ncotb/cad-scene';
 import { type Anchor, anchorMaker, isProblem, leaves, list, num, numberOf,
   type Optree, type Ref, refOf, refsIn, str, type Value, word } from '@ncotb/kerne-optree/text';
-import type { LedgerReport } from '@ncotb/kerne-optree';
-import type { Fragments } from './fragment.ts';
+import type { Fragment, Fragments } from './fragment.ts';
 import { decodeImport } from './import-op.ts';
+import { type Carried, carryKeys, type NodeKeys, nodeKeys } from './match.ts';
 
-/**
- * A node's keys for carryIds: by its first source; a definition's by its kind and name (`path`); a placement's by
- * where it is (`place`: a child or a part reference, its parent definition's index among the keys (-1 the top), its
- * own name, else its target's, its target's index, and its transform's numbers).
- */
-interface NodeKeys {
-  id: number;
-  source?: string;
-  path?: string;
-  place?: { kind: string; parent: number; name: string; target: number; transform: string };
-}
-
-/**
- * Each node of a scene (sceneNodes' order) with its keys (NodeKeys). Names are whole, never numbered among those
- * alike: a number by file order is what a revision changes.
- */
-function nodeKeys(s: Scene, count: { work: number }): NodeKeys[] {
-  const out: NodeKeys[] = [];
-  const src = (kind: string, n: { sources?: { format: string; id: number }[] }) => {
-    const f = n.sources?.[0];
-    return f ? `${kind}\u0000${f.format}\u0000${f.id}` : undefined;
-  };
-  const path = (kind: string, n: { name?: string }) => `${kind}\u0000${n.name ?? ''}`;
-  // Where each part and component lands among the keys (a component's placements follow it).
-  const partAt = new Float64Array(s.parts.length), compAt = new Float64Array(s.components.length);
-  let at = s.materials.length + s.layers.length;
-  for (let i = 0; i < s.parts.length; i++) partAt[i] = at++;
-  s.components.forEach((c, i) => {
-    compAt[i] = at;
-    at += 1 + c.parts.length + c.children.length;
-  });
-  const tf = (t: ArrayLike<number> | undefined) => (t ? Array.from(t).join(',') : '');
-  // (A target index past its table: -1, never matched by place.)
-  const refsOf = (parent: number,
-    refs: readonly { id?: number; name?: string; part: number; transform?: ArrayLike<number> }[]) => {
-    for (const r of refs) out.push({ id: r.id!, place: { kind: 'r', parent, name: r.name ?? s.parts[r.part]?.name ?? '',
-      target: partAt[r.part] ?? -1, transform: tf(r.transform) } });
-  };
-  const childrenOf = (parent: number, children: typeof s.roots) => {
-    for (const o of children) out.push({ id: o.id!, ...opt(src('occurrence', o)), place: { kind: 'o', parent,
-      name: o.name ?? s.components[o.component]?.name ?? '', target: compAt[o.component] ?? -1,
-      transform: tf(o.transform) } });
-  };
-  for (const m of s.materials) out.push({ id: m.id!, ...opt(src('material', m)), path: path('material', m) });
-  for (const l of s.layers) out.push({ id: l.id!, path: path('layer', l) });
-  for (const p of s.parts) out.push({ id: p.id!, ...opt(src('part', p)), path: path('part', p) });
-  for (const c of s.components) {
-    const me = out.length;
-    out.push({ id: c.id!, ...opt(src('component', c)), path: path('component', c) });
-    refsOf(me, c.parts);
-    childrenOf(me, c.children);
-  }
-  // (sceneNodes' order: a component's part references before its children; at the top, roots first.)
-  childrenOf(-1, s.roots);
-  refsOf(-1, s.rootParts ?? []);
-  count.work += out.length;
-  return out;
-}
-const opt = (source: string | undefined) => (source === undefined ? {} : { source });
-
-/**
- * What carryIds did: how many nodes took an earlier id by each kind of match, how many a fresh one, the earlier ids
- * none took; `work` the steps taken.
- */
-export interface Carried {
-  /** Nodes matched by their first source (only where both fragments come from the same source bytes). */
-  source: number;
-  /**
-   * Nodes matched by a path unique on both sides: a definition's kind and name; a placement's own name (else its
-   * target's) under its parent as matched.
-   */
-  path: number;
-  /** Placements matched by their parent, their target and their transform, unique on both sides. */
-  placement: number;
-  /** Nodes given a fresh id. */
-  fresh: number;
-  /** The earlier fragment's ids that no node took, ascending: retired, never given again. */
-  lost: number[];
-  /** Keys compared and nodes visited: what a test of its growth counts. */
-  work: number;
-  /** The same as the run's ledger report: the ids each tier gave (`source`, `path`, `placement`), the ids lost. */
-  ledger: LedgerReport;
-}
-
-/** The ledger report's names of carryIds' tiers, by their number. */
-const TIERS = ['', 'source', 'path', 'placement'] as const;
 
 /**
  * Gives a fragment made again (`next`, its ids as its import gave them) the ids of the earlier fragment's nodes it
- * matches, each earlier id taken once, a node matched by one kind of key closed to the later ones: by source first (a
- * node's kind and its first source's format and id), only where `sameSource` (both fragments from the same source
- * bytes: a source's entity numbers, STEP's `#n`, say nothing across two files); then a definition by its kind and
- * name; then a placement by its name (its own, else its target's) under its parent as matched; then a placement by
- * its place (its parent's and its target's ids as matched, and its transform, exactly). A key matches only where it is
- * unique among the unmatched nodes on both sides: nodes alike (twelve bolts named the same) are never paired by their
- * order, which a revision can change; those the place can't tell apart stay unmatched. A missed match is better than
- * a wrong one. The others get fresh ids from the earlier fragment's counter, so a number once given (even to a node
- * dropped since) never goes to another. By sorted keys, not a search per node.
+ * matches (the node matcher's tiers, match.ts's carryKeys): by source only where `sameSource` (both fragments from the
+ * same source bytes: a source's entity numbers, STEP's `#n`, say nothing across two files); by the ids the file keeps;
+ * by content where both fragments' part keys are given (`partKeys`: `next`'s, in its parts' order); by a definition's
+ * kind and name, a placement's file id for the use or its name under its parent as matched; a placement by its parent,
+ * target and transform. Nodes alike (twelve bolts named the same) are never paired by their order: a tie matches
+ * nothing, and a missed match is better than a wrong one. The others get fresh ids from the earlier fragment's
+ * counter, so a number once given (even to a node dropped since) never goes to another.
  */
-export function carryIds(next: Scene, earlier: Scene, sameSource: boolean): Carried {
+export function carryIds(next: Scene, earlier: Scene | Fragment, sameSource: boolean,
+  partKeys?: readonly string[]): Carried {
   const count = { work: 0 };
-  return carryKeys(next, nodeKeys(earlier, count), earlier.nextId ?? 1, sameSource, count);
+  const scene = 'scene' in earlier ? earlier.scene : earlier;
+  const parts = partKeys && 'partKeys' in earlier ? { was: earlier.partKeys, now: partKeys } : undefined;
+  return carryKeys(next, nodeKeys(scene, count), scene.nextId ?? 1, sameSource, count, parts);
 }
-
-/** carryIds against the earlier nodes' keys (`was`, with their ids) and the earlier counter (`wasNext`). */
-function carryKeys(next: Scene, was: readonly NodeKeys[], wasNext: number, sameSource: boolean,
-  count: { work: number }): Carried {
-  const now = nodeKeys(next, count);
-  // (By index into `was`, not a Set of ids: a scene's nodes may pass a Set's 2^24.)
-  const taken = new Uint8Array(was.length);
-  const give = new Float64Array(now.length);
-  // The kind of key each of next's nodes matched by: 1 source, 2 path, 3 place.
-  const tier = new Uint8Array(now.length);
-  // One pass per kind of key: each side's unmatched nodes with a key, sorted by it, walked beside each other; a key
-  // matches where it occurs once on each side.
-  const pass = (t: number, wasKey: (i: number) => string | undefined, nowKey: (i: number) => string | undefined) => {
-    const keyed = (n: number, skip: (i: number) => boolean, key: (i: number) => string | undefined) => {
-      const rows: { i: number; k: string }[] = [];
-      for (let i = 0; i < n; i++) {
-        if (skip(i)) continue;
-        const k = key(i);
-        if (k !== undefined) rows.push({ i, k });
-      }
-      return rows.sort((x, y) => cmp(x.k, y.k));
-    };
-    const a = keyed(was.length, (i) => taken[i] === 1, wasKey);
-    const b = keyed(now.length, (i) => give[i] !== 0, nowKey);
-    count.work += a.length + b.length;
-    let i = 0;
-    for (let j = 0; j < b.length;) {
-      const key = b[j]!.k;
-      let j2 = j + 1;
-      while (j2 < b.length && b[j2]!.k === key) j2++, count.work++;
-      while (i < a.length && cmp(a[i]!.k, key) < 0) i++, count.work++;
-      let i2 = i;
-      while (i2 < a.length && a[i2]!.k === key) i2++, count.work++;
-      if (j2 - j === 1 && i2 - i === 1) {
-        give[b[j]!.i] = was[a[i]!.i]!.id;
-        taken[a[i]!.i] = 1;
-        tier[b[j]!.i] = t;
-      }
-      i = i2;
-      j = j2;
-    }
-  };
-  if (sameSource) pass(1, (i) => was[i]!.source, (i) => now[i]!.source);
-  pass(2, (i) => was[i]!.path, (i) => now[i]!.path);
-  // A placement's keys need its parent matched (and its place, its target): their ids then the same on both sides,
-  // the top's 0. Its parent and its target are definitions, all matched or not by now.
-  const nameKey = (p: NodeKeys['place'], idOf: (k: number) => number) => {
-    if (!p) return undefined;
-    const parent = p.parent < 0 ? 0 : idOf(p.parent);
-    return p.parent >= 0 && !parent ? undefined : `${p.kind}\u0000${parent}\u0000${p.name}`;
-  };
-  const placeKey = (p: NodeKeys['place'], idOf: (k: number) => number) => {
-    if (!p || p.target < 0) return undefined;
-    const parent = p.parent < 0 ? 0 : idOf(p.parent), target = idOf(p.target);
-    if ((p.parent >= 0 && !parent) || !target) return undefined;
-    return `${p.kind}\u0000${parent}\u0000${target}\u0000${p.transform}`;
-  };
-  const wasId = (k: number) => was[k]!.id, nowId = (k: number) => give[k]!;
-  pass(2, (i) => nameKey(was[i]!.place, wasId), (i) => nameKey(now[i]!.place, nowId));
-  pass(3, (i) => placeKey(was[i]!.place, wasId), (i) => placeKey(now[i]!.place, nowId));
-  // Fresh ids above both counters.
-  let fresh = Math.max(wasNext, 1);
-  for (const k of was) if (k.id >= fresh) fresh = k.id + 1;
-  const by = [0, 0, 0, 0];
-  let made = 0, at = 0;
-  for (const { node } of sceneNodes(next)) {
-    const id = give[at]!;
-    if (id) node.id = id, by[tier[at]!]!++;
-    else node.id = fresh++, made++;
-    at++;
-  }
-  // Each tier's ids, ascending: filled by a second pass over the tiers counted.
-  const ids = [0, 1, 2, 3].map((t) => new Int32Array(by[t]!)), filled = [0, 0, 0, 0];
-  for (let i = 0; i < now.length; i++) {
-    const t = tier[i]!;
-    if (t) ids[t]![filled[t]!++] = give[i]!;
-  }
-  const carried: LedgerReport['carried'] = [];
-  for (let t = 1; t <= 3; t++) if (ids[t]!.length) carried.push({ tier: TIERS[t]!, numbers: ids[t]!.sort() });
-  next.nextId = fresh;
-  const lost: number[] = [];
-  for (let i = 0; i < was.length; i++) if (!taken[i]) lost.push(was[i]!.id);
-  lost.sort((x, y) => x - y);
-  count.work += was.length;
-  // (Candidates, the ties a lost id had, are the node matcher's to give: none here.)
-  const ledger: LedgerReport = { carried, lost: Int32Array.from(lost), candidateAt: new Int32Array(0),
-    candidates: new Int32Array(0) };
-  return { source: by[1]!, path: by[2]!, placement: by[3]!, fresh: made, lost, work: count.work, ledger };
-}
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A placement's kind in its keys (`o`, `r`) and in an anchor. */
 const PLACE_KIND: Record<string, string> = { o: 'occurrence', r: 'partRef' };

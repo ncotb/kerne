@@ -191,6 +191,7 @@ One product or assembly definition, stored once and placed by any number of [occ
 | `name` | `string` | its name |
 | `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its product definition) |
 | `properties` | [`Properties`](#properties) | its metadata (STEP: part number, life-cycle stage, ...) |
+| `persistentId?` | `string` | an id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written; what matching a revision's nodes pairs first after the same bytes; exporters don't write it |
 | `parts` | [`PartRef`](#partref)`[]` | the parts placed in it, in its coordinates |
 | `children` | [`Occurrence`](#occurrence)`[]` | the components placed in it |
 | `external?` | [`ExternalReference`](#externalreference) | its geometry is in another file |
@@ -208,6 +209,8 @@ One placement of a [component](#component).
 | `name?` | `string` | its own name (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s) |
 | `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`) |
 | `properties` | [`Properties`](#properties) | its metadata |
+| `persistentId?` | `string` | an id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written; what matching a revision's nodes pairs first after the same bytes; exporters don't write it |
+| `occurrenceId?` | `string` | the file's own id for this use (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s `id`), as written; not promised to stay across revisions; exporters don't write it |
 
 #### `PartRef`
 
@@ -223,6 +226,8 @@ A part reference: one placement of a [part](#part) in a [component](#component),
 | `name?` | `string` | the placement's own name where it places a leaf product (STEP: its occurrence's) |
 | `sources?` | [`SourceId`](#sourceid)`[]` | the placement's sources (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`) |
 | `properties?` | [`Properties`](#properties) | the placement's metadata |
+| `persistentId?` | `string` | an id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written; what matching a revision's nodes pairs first after the same bytes; exporters don't write it |
+| `occurrenceId?` | `string` | the file's own id for this use (STEP: its `NEXT_ASSEMBLY_USAGE_OCCURRENCE`'s `id`), as written; not promised to stay across revisions; exporters don't write it |
 | `product?` | [`Product`](#product) | the leaf product it places, where the source has one |
 
 #### `Product`
@@ -267,6 +272,7 @@ One shape representation with geometry: the unit of tessellation and caching. A 
 | `name` | `string` | its name |
 | `sources` | [`SourceId`](#sourceid)`[]` | where it came from (STEP: its shape representation) |
 | `properties` | [`Properties`](#properties) | its metadata |
+| `persistentId?` | `string` | an id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written; what matching a revision's nodes pairs first after the same bytes; exporters don't write it |
 | `origin` | [`Vec3`](#vec3) | a point near its geometry, in its coordinates, subtracted from its meshes' positions (tessellators subtract it before converting to `Float32`) |
 | `material?` | `number` | an index into `Scene.materials`: the part's colour |
 | `faceMaterials?` | `{ face: number; material: number }[]` | colours of single faces, over `material`: `face` a face id (STEP: an `ADVANCED_FACE`'s), `material` an index into `Scene.materials` |

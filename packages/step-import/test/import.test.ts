@@ -220,6 +220,9 @@ test('components, parts, units and placements', async () => {
     ['External', { partNumber: 'EXT', lifeCycleStage: 'design' }, [402, 400], 0, 0, { uri: 'ext.stp', format: 'step' }],
     ['Sub', { partNumber: 'SUB', lifeCycleStage: 'design' }, [602, 600], 0, 1, undefined],
   ]);
+  // Each occurrence's NAUO id as written, the file's own id for the use.
+  assert.deepEqual(scene.components.map((c) => c.children.map((o) => o.occurrenceId)), [['1', '2', '3', '4'], [], [],
+    ['5']]);
   // Two parts: the box's representation, and the one its mapped item places (a part of its own, referenced by the box).
   assert.deepEqual([...partOf], [[205, 0], [242, 1]]);
   const box = scene.parts[0]!;

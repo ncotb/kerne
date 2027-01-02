@@ -572,6 +572,7 @@ export function sceneFromStep(model: StepModel, sem: Semantics, opts: ImportOpti
     const occ: Component['children'][number] = { component: o.child, transform: t, sources: [src(o.id)],
       properties: props };
     if (o.name) occ.name = o.name;
+    if (o.occurrenceId) occ.occurrenceId = o.occurrenceId;
     childIndex.set(i, components[o.parent]!.children.length);
     components[o.parent]!.children.push(occ);
   });
