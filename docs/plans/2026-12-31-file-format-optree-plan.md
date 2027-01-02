@@ -261,6 +261,8 @@ Retarget... takes the definition's name as text; New Sub-assembly... inserts a g
 
 **Step 9, not yet:** the component to go under, and a retarget's definition, chosen in the tree (typed as names today), here and in Import's dialog; the actions other than Remove on several selected nodes (Remove inserts a line for each, a node under another selected one going with it); a new sub-assembly in an empty scene.
 
+**Step 10, built so far:** the browser check's first cases of the viewer as its own server's client (`optree import save load`, `optree edits`, `optree definitions and scene operations`), passing on the dev server and on a build; kerne-gui's dev notes' section on the mode ("The scene as an optree"). **Not yet:** recordings of the mode's actions and their replay; cases for Import's dialog, Save in place, the pane's menu, keys and drags by pointer, and a STEP import's healing; kerne-gui's README; the old actions (`open`, `detection`, `detect`) and the old load path removed, `?pipeline=1` then the only way.
+
 **Order:** the messages moved out of Node's module (kerne-pipeline); the local server as a class tested in Node with a pipeline of its own; the two workers and the switch; the stream and the client's new events; stable names in the node model; the File actions; links and drops. kerne-cli's serve learns `load`, `save`, `new` and `edit` in step 6, which the viewer under a server waits for.
 
 ## Not in this plan
