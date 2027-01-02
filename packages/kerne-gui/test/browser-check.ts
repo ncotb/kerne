@@ -16678,6 +16678,58 @@ await check('optree pane menu and keys', async () => {
 // A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
 // with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
 // empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+// Save under ?pipeline=1: the first asks for a name and a form, then where each file goes; the next writes the same
+// files with no question, the scene as it is then; Save As... asks again, under the same name too, and a Save after
+// it writes where that said.
+await check('optree save in place', async () => {
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const frame = () => new Promise((res) => requestAnimationFrame(() => res()));
+    const picked = [], written = [];
+    window.showSaveFilePicker = async (o) => {
+      const at = picked.push(o.suggestedName) - 1;
+      return { name: o.suggestedName, createWritable: async () => ({
+        write: async (d) => { written.push([at, new Uint8Array(await d.arrayBuffer())]); }, close: async () => {} }) };
+    };
+    const dialogs = [];
+    // Presses Save (or Save As...), answers its dialog if one comes, and waits for the writes.
+    const save = async (control, answer) => {
+      const before = written.length, files = answer && answer[0] === 'pair' ? 2 : answer ? 1 : lastFiles;
+      ui.control('File/' + control).$button.click();
+      let d;
+      for (let t = 0; t < 30 && !d; t++) { d = document.querySelector('dialog.cv-dialog[open]'); if (!d) await frame(); }
+      dialogs.push(d ? d.dataset.key : null);
+      if (d && answer) {
+        const field = d.querySelector('input');
+        field.value = answer[1];
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        [...d.querySelectorAll('button')].find((b) => b.value === answer[0]).click();
+      }
+      for (let t = 0; t < 400 && written.length < before + files; t++) await new Promise((res) => setTimeout(res, 50));
+      lastFiles = files;
+      await cadViewer.idle();
+    };
+    let lastFiles = 1;
+    const imports = (bytes) => new TextDecoder().decode(bytes).split('\\n').filter((l) => l.startsWith('import ')).length;
+    await cadViewer.scenes.add([await glbFile('as1.glb')]);
+    await settled();
+    await save('Save', ['pair', 'kept']);
+    await cadViewer.scenes.add([await glbFile('second.glb')]);
+    await settled();
+    await save('Save');
+    await save('Save As...', ['packed', 'other']);
+    await save('Save');
+    await save('Save As...', ['packed', 'other']);
+    return { picked, dialogs, written: written.map(([at, b]) => [at, b.length, picked[at].endsWith('.kops')
+      ? imports(b) : -1]) };
+  })()`)).after as { picked: string[]; dialogs: (string | null)[]; written: [number, number, number][] };
+  expect(JSON.stringify(r.picked) === '["kept.kops","kept.kscn","other.kzip","other.kzip"]', `asked where: ${
+    JSON.stringify(r.picked)}`);
+  expect(JSON.stringify(r.dialogs) === '["saveScene",null,"saveScene",null,"saveScene"]', `the dialogs: ${
+    JSON.stringify(r.dialogs)}`);
+  const w = r.written;
+  expect(w.length === 7 && JSON.stringify(w.map((x) => x[0])) === '[0,1,0,1,2,2,3]' && w[0]![2] === 1 && w[2]![2] === 2
+    && w[3]![1] > w[1]![1] && w[4]![1] > 0 && w[5]![1] === w[4]![1], `what was written: ${JSON.stringify(w)}`);
+});
 // Import...'s dialog: an address and a place typed make an import there; a choice that's no import (one node taken,
 // none named) keeps the dialog open and says which; Defaults sets the choices back; choices kept as the defaults start
 // the next dialog, but for the place, which is an import's own; Cancel imports nothing.
