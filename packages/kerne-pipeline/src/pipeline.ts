@@ -570,7 +570,9 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       const part = `${last.operation}.${last.number}`;
       if (seen.has(`${part}\u0000${detail}`)) continue;
       seen.add(`${part}\u0000${detail}`);
-      heldBy.set(last.operation, [...heldBy.get(last.operation) ?? [], { part, number: last.number, detail }]);
+      const list = heldBy.get(last.operation);
+      if (list) list.push({ part, number: last.number, detail });
+      else heldBy.set(last.operation, [{ part, number: last.number, detail }]);
     }
     if (!heldBy.size) return { rewrites: [], reports };
     const borrowed = new Set<Mesh>();

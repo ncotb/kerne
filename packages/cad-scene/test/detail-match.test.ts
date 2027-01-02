@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import './geom-module.ts';
-import { BrepBuilder } from '@ncotb/cad-brep';
+import { BrepBuilder, openBrep, surfaceEvaluator } from '@ncotb/cad-brep';
 import { DETAIL_TIERS, type DetailMatchInput, type DetailMatchOutput, detailMatchJob, matchPartDetails, type Mesh }
   from '../src/index.ts';
 
@@ -52,12 +52,15 @@ interface ModelOptions {
   bent?: number[];
   /** Faces' ids other than faceId's, by face. */
   ids?: Record<number, number>;
+  /** Vertices' own tolerances, by point. */
+  vertexTolerance?: Record<number, number>;
 }
 
 /** The poly as a solid of one closed shell of planes, its ids from `base` (vertexId, faceId, edges'). */
 function model(p: Poly, base = 0, o: ModelOptions = {}): ArrayBuffer {
   const b = new BrepBuilder({ uncertainty: o.uncertainty ?? 1e-6 });
-  const vs = p.points.map((point, i) => b.addVertex({ point, id: vertexId(base, i) }));
+  const vs = p.points.map((point, i) => b.addVertex({ point, id: vertexId(base, i),
+    ...(o.vertexTolerance?.[i] !== undefined ? { tolerance: o.vertexTolerance[i] } : {}) }));
   const edges = new Map<string, number>();
   edgesOf(p).forEach(([a, c], k) => {
     const d = sub(p.points[c]!, p.points[a]!);
@@ -250,6 +253,16 @@ test('unchanged: a short edge, its ends closer than the tolerance, matched one t
     assert.deepEqual(tiers(over), { unchanged: 5, neighbours: 1 });
   });
 
+test('each pair held to its own rows\' tolerances: one loose vertex elsewhere loosens no other face', async () => {
+  // Two boxes 0.005 apart along x, a third far off with one vertex of tolerance 0.01 (the part's search radius).
+  const p = joined([box([1, 1, 1]), box([1, 1, 1], [0.005, 0, 0]), box([1, 1, 1], [10, 0, 0])]);
+  const held = p.faces.map((_, j) => faceKey(0, j)), vertexTolerance = { 16: 0.01 };
+  const out = await matchPartDetails({ was: { model: model(p, 0, { vertexTolerance }) },
+    now: { model: model(p, 1000, { vertexTolerance }) }, held });
+  assert.deepEqual(out.moved, p.faces.map((_, j) => [faceKey(0, j), faceKey(1000, j)]));
+  assert.deepEqual(tiers(out), { unchanged: 18 });
+});
+
 test('an id two faces share names neither: lost', async () => {
   const p = box([1, 1, 1]);
   const out = await matchPartDetails({ was: { model: model(p, 0, { ids: { 1: faceId(0, 0) } }) },
@@ -308,6 +321,23 @@ test('the same kind of surface only: a face on another kind now is lost, by over
   assert.deepEqual(tiers(bent), { unchanged: 1, overlap: 3, neighbours: 1 });
 });
 
+test('point items renumbered: each found by its position, the work about linear in their count', async () => {
+  const run = async (n: number) => {
+    const part = (base: number) => {
+      const b = new BrepBuilder({ uncertainty: 1e-6 });
+      for (let k = 0; k < n; k++) b.addItem({ kind: 'point', point: [k, 0, 0], id: base + 1 + k });
+      return b.finish().buffer;
+    };
+    const held = Array.from({ length: n }, (_, k) => `vertices/point#${1 + k}`);
+    const out = await matchPartDetails({ was: { model: part(0) }, now: { model: part(1e6) }, held });
+    assert.deepEqual(out.moved, held.map((h, k) => [h, `vertices/point#${1e6 + 1 + k}`]));
+    assert.equal(out.ended, false);
+    return out.work;
+  };
+  const small = await run(256), large = await run(1024);
+  assert.ok(large / small < 4 * 1.5, `${small} -> ${large}`);
+});
+
 /** A mesh of one triangle per face id, each where `at` puts it. */
 function tris(ids: number[], at: (k: number) => number): Mesh {
   const pos: number[] = [];
@@ -346,13 +376,15 @@ test('mesh-only parts: kept ids by id; else by content, unique both ways, a shar
  * A solid of revolution about +z as STEP writes one, with ids from `base` as model()'s: no edge has a range, each
  * circle is closed on its one vertex (at +x), a periodic face's seam an edge. 'can': a cylinder of radius 1 from z 0
  * to 1 with its two discs; 'frustum': a cone from radius 1 at z 0 to 2 at z 1 with its discs; 'dome': the upper
- * half of a sphere of radius 1 on its disc. Faces: the bottom disc, the top disc (not the dome's), the curved face.
+ * half of a sphere of radius 1 on its disc; 'shifted': the can with its vertices and seam at -x, and the side's own
+ * p-curves, u running from pi to 3 pi (a period over from [0, 2 pi) where its closed form puts some of its points).
+ * Faces: the bottom disc, the top disc (not the dome's), the curved face.
  */
-function revolved(kind: 'can' | 'frustum' | 'dome', base = 0): ArrayBuffer {
+function revolved(kind: 'can' | 'frustum' | 'dome' | 'shifted', base = 0): ArrayBuffer {
   const b = new BrepBuilder({ uncertainty: 1e-6 });
-  const z: V3 = [0, 0, 1], x: V3 = [1, 0, 0], r1 = kind === 'frustum' ? 2 : 1;
+  const z: V3 = [0, 0, 1], x: V3 = [1, 0, 0], r1 = kind === 'frustum' ? 2 : 1, sx = kind === 'shifted' ? -1 : 1;
   const at = (o: V3) => ({ origin: o, axis: z, xDir: x });
-  const v0 = b.addVertex({ point: [1, 0, 0], id: vertexId(base, 0) });
+  const v0 = b.addVertex({ point: [sx, 0, 0], id: vertexId(base, 0) });
   const bottom = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: at([0, 0, 0]), radius: 1 }), start: v0,
     end: v0, sameSense: true, id: base + 200 });
   const faces: number[] = [];
@@ -365,33 +397,55 @@ function revolved(kind: 'can' | 'frustum' | 'dome', base = 0): ArrayBuffer {
     // The sphere's normal points out; the face above the equator, on the loop's left as u grows.
     face(b.addSurface({ kind: 'sphere', position: at([0, 0, 0]), radius: 1 }), true, [[bottom, 'forward']], 2);
   } else {
-    const v1 = b.addVertex({ point: [r1, 0, 1], id: vertexId(base, 1) });
+    const v1 = b.addVertex({ point: [sx * r1, 0, 1], id: vertexId(base, 1) });
     const top = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: at([0, 0, 1]), radius: r1 }), start: v1,
       end: v1, sameSense: true, id: base + 201 });
-    const d = sub([r1, 0, 1], [1, 0, 0]), len = Math.hypot(d[0], d[1], d[2]);
-    const seam = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [1, 0, 0], direction: unit(d), magnitude: len }),
+    const d = sub([sx * r1, 0, 1], [sx, 0, 0]), len = Math.hypot(d[0], d[1], d[2]);
+    const seam = b.addEdge({ curve: b.addCurve({ kind: 'line', point: [sx, 0, 0], direction: unit(d), magnitude: len }),
       start: v0, end: v1, sameSense: true, id: base + 202 });
     face(b.addSurface({ kind: 'plane', position: at([0, 0, 1]) }), true, [[top, 'forward']], 1);
     // Round the side with its normal out: along the bottom (u growing), up the seam, back along the top, down.
     const side = kind === 'can' ? b.addSurface({ kind: 'cylinder', position: at([0, 0, 0]), radius: 1 })
       : b.addSurface({ kind: 'cone', position: at([0, 0, 0]), radius: 1, semiAngle: Math.PI / 4 });
-    face(side, true, [[bottom, 'forward'], [seam, 'forward'], [top, 'reversed'], [seam, 'reversed']], 2);
+    if (kind !== 'shifted') {
+      face(side, true, [[bottom, 'forward'], [seam, 'forward'], [top, 'reversed'], [seam, 'reversed']], 2);
+    } else {
+      // A circle's parameter is its angle, the cylinder's u too: the circles' p-curves are u = t at v 0 and 1, over
+      // [pi, 3 pi]; the seam's, v = s at u 3 pi (going up) and pi (coming down).
+      const line = (point: [number, number], direction: [number, number]) => b.addCurve({ kind: 'line', point,
+        direction, magnitude: 1 });
+      const use = (edge: number, orientation: 'forward' | 'reversed', pcurve: number, range: [number, number]) =>
+        ({ edge, orientation, pcurve, range });
+      faces.push(b.addFace({ surface: side, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', sense: true,
+        coedges: [use(bottom, 'forward', line([0, 0], [1, 0]), [Math.PI, 3 * Math.PI]),
+          use(seam, 'forward', line([3 * Math.PI, 0], [0, 1]), [0, 1]),
+          use(top, 'reversed', line([0, 1], [1, 0]), [Math.PI, 3 * Math.PI]),
+          use(seam, 'reversed', line([Math.PI, 0], [0, 1]), [0, 1])] }], id: faceId(base, 2) }));
+    }
   }
   const shell = b.addShell({ kind: 'closed', faces: faces.map((f) => ({ face: f, sense: true })) });
   b.addItem({ kind: 'body', ref: b.addBody({ kind: 'solid', members: [{ ref: shell, sense: true }] }) });
   return b.finish().buffer;
 }
 
-test('unchanged on curved faces: a cylinder, a cone and a sphere, renumbered, each face and edge found', async () => {
-  for (const kind of ['can', 'frustum', 'dome'] as const) {
-    const j = kind === 'dome' ? [0, 2] : [0, 1, 2], e = kind === 'dome' ? [0] : [0, 1, 2];
-    const held = [...j.map((f) => faceKey(0, f)), ...e.map((k) => edgeKey(0, k))];
-    const out = await matchPartDetails({ was: { model: revolved(kind) }, now: { model: revolved(kind, 1000) }, held });
-    assert.deepEqual(out.moved, [...j.map((f) => [faceKey(0, f), faceKey(1000, f)]),
-      ...e.map((k) => [edgeKey(0, k), edgeKey(1000, k)])], kind);
-    assert.equal(out.byTier[DETAIL_TIERS.indexOf('unchanged')], j.length, kind);
-  }
-});
+test('unchanged on curved faces: a cylinder (its p-curves also a period over), a cone, a sphere, renumbered',
+  async () => {
+    // The premise of 'shifted': a point of its side at the angle 0 has u = 0 by the closed form, outside the side's
+    // p-curves' [pi, 3 pi]: found inside only as the face API classifies, against its pieces a period over too.
+    const side = surfaceEvaluator(openBrep(revolved('shifted')), 2)!;
+    const uv = side.params!([1, 0, 0.5])!;
+    assert.ok(Math.abs(uv[0]) < 1e-12 && Math.abs(uv[1] - 0.5) < 1e-12, `${uv}`);
+    assert.ok(uv[0] < Math.PI && uv[0] + 2 * Math.PI >= Math.PI && uv[0] + 2 * Math.PI <= 3 * Math.PI);
+    for (const kind of ['can', 'frustum', 'dome', 'shifted'] as const) {
+      const j = kind === 'dome' ? [0, 2] : [0, 1, 2], e = kind === 'dome' ? [0] : [0, 1, 2];
+      const held = [...j.map((f) => faceKey(0, f)), ...e.map((k) => edgeKey(0, k))];
+      const out = await matchPartDetails({ was: { model: revolved(kind) }, now: { model: revolved(kind, 1000) },
+        held });
+      assert.deepEqual(out.moved, [...j.map((f) => [faceKey(0, f), faceKey(1000, f)]),
+        ...e.map((k) => [edgeKey(0, k), edgeKey(1000, k)])], kind);
+      assert.equal(out.byTier[DETAIL_TIERS.indexOf('unchanged')], j.length, kind);
+    }
+  });
 
 test('a B-rep part against a mesh-only one: every held detail lost', async () => {
   const out = await matchPartDetails({ was: { model: model(box([1, 1, 1])) }, now: { fileMeshes: [] },

@@ -452,13 +452,19 @@ function unchanged(was: Model, now: Model, f: number, g: number, tol: number, ne
   count.work += fv.length + fe.length;
   if (fv.length !== gv.length || fe.length !== ge.length) return false;
   const gvSet = new Set(gv), geSet = new Set(ge);
-  if (!oneToOne(Array.from(fv, (v) => nearV.within(was.points[v]!, tol, count).filter((w) => gvSet.has(w))))) {
-    return false;
-  }
+  // Searched within the part's largest tolerance (`tol`), each pair held to its own rows' (one sloppy row elsewhere
+  // loosening no other).
+  const vertexHits = (v: number) => nearV.within(was.points[v]!, tol, count).filter((w) => gvSet.has(w)
+    && withinRows(dist(was.points[v]!, now.points[w]!), was.tol('vertex', v), now.tol('vertex', w)));
+  if (!oneToOne(Array.from(fv, vertexHits))) return false;
   if (fe.some((e) => !was.mids[e])) return false;
-  return oneToOne(Array.from(fe, (e) => nearMid.within(was.mids[e]!, tol, count).filter((x) => geSet.has(x))))
-    && sameSurface(was, now, f, g, tol, gw, gn);
+  const edgeHits = (e: number) => nearMid.within(was.mids[e]!, tol, count).filter((x) => geSet.has(x)
+    && withinRows(dist(was.mids[e]!, now.mids[x]!), was.tol('edge', e), now.tol('edge', x)));
+  return oneToOne(Array.from(fe, edgeHits)) && sameSurface(was, now, f, g, tol, gw, gn);
 }
+
+/** Whether two rows are as near as the looser of their own tolerances allows. */
+const withinRows = (d: number, a: number, c: number) => d <= Math.max(a, c);
 
 /**
  * Whether each point can be given one of its hits, no hit twice: points closer together than the tolerance (a short
@@ -535,31 +541,14 @@ function facing(m: Model, g: Geometry, f: number, uv: [number, number]): V3 | un
   return [k * r.values[0]!, k * r.values[1]!, k * r.values[2]!];
 }
 
-/** Each face's periods (u, v) by the face API, per model's queries, asked once; NaN where it can't read the face. */
-const periods = new WeakMap<Geometry, Map<number, [number, number]>>();
-
 /**
- * Whether (u, v) on face f's surface is strictly inside f: as given, or a period over where the surface is periodic
- * (a point's parameters, from a closed form or a projection, needn't be in the period the face's loops are in).
+ * Whether (u, v) on face f's surface is strictly inside f. The face API classifies a point against its loops' pieces
+ * and their copies a period over where the surface is periodic, so a point's parameters needn't be in the period the
+ * face's loops are in (a closed form's [0, 2 pi) against p-curves over [pi, 3 pi]).
  */
 function classifiedIn(g: Geometry, f: number, uv: [number, number], tol: number): boolean {
-  let byFace = periods.get(g);
-  if (!byFace) periods.set(g, byFace = new Map());
-  let per = byFace.get(f);
-  if (!per) {
-    const info = g.faceInfo(f);
-    byFace.set(f, per = info.status === 'ok' ? [info.uPeriod, info.vPeriod] : [NaN, NaN]);
-  }
-  if (Number.isNaN(per[0])) return false;
-  const pu = per[0] > 0 ? [0, -per[0], per[0]] : [0], pv = per[1] > 0 ? [0, -per[1], per[1]] : [0];
-  const all: number[] = [];
-  for (const du of pu) for (const dv of pv) all.push(uv[0] + du, uv[1] + dv);
-  const sides = g.classifyOnFace(f, all, tol);
-  if (sides.status !== 'ok') return false;
-  for (let k = 0; k < all.length / 2; k++) {
-    if (STATUS[sides.statuses[k]!] === 'ok' && SIDE[sides.sides[k]!] === 'in') return true;
-  }
-  return false;
+  const sides = g.classifyOnFace(f, uv, tol);
+  return sides.status === 'ok' && STATUS[sides.statuses[0]!] === 'ok' && SIDE[sides.sides[0]!] === 'in';
 }
 
 /** The most grid cells a face is put in; a face whose box covers more is tried for every sample instead. */
@@ -873,8 +862,12 @@ function matchVertices(was: Model, now: Model, edges: Matches, rows: number[], b
   const byPosition: [number, number][] = [];
   for (const v of rows) {
     if (m.wasTo[v]! >= 0) continue;
-    const there = nearNow.within(was.points[v]!, tolV, count).filter((w) => m.nowTo[w]! < 0);
-    if (there.length === 1 && nearWas.within(now.points[there[0]!]!, tolV, count).length === 1) {
+    // Within the largest tolerance, each pair held to its own rows'.
+    const close = (a: number, c: number) => withinRows(dist(was.points[a]!, now.points[c]!), was.tol('vertex', a),
+      now.tol('vertex', c));
+    const there = nearNow.within(was.points[v]!, tolV, count).filter((w) => m.nowTo[w]! < 0 && close(v, w));
+    if (there.length === 1 && nearWas.within(now.points[there[0]!]!, tolV, count).filter((a) => close(a,
+      there[0]!)).length === 1) {
       byPosition.push([v, there[0]!]);
     } else if (there.length) m.tie(v, there);
   }
@@ -923,7 +916,8 @@ async function matchBrep(input: DetailMatchInput, held: Held[], b: Budget, out: 
   const was = new Model(input.was.model!, b), now = new Model(input.now.model!, b);
   try {
     b.limit = DETAIL_WORK_PER_ROW * (was.d.face.id.length + was.d.edge.id.length + was.d.vertex.id.length
-      + now.d.face.id.length + now.d.edge.id.length + now.d.vertex.id.length + 1);
+      + now.d.face.id.length + now.d.edge.id.length + now.d.vertex.id.length + was.d.item.id.length
+      + now.d.item.id.length + 1);
     // Edges: the held ones and those at held vertices; vertices: the held ones.
     const heldVertices = held.filter((h) => h.kind === 'vertex').map((h) => was.vertices.row(h.id))
       .filter((r) => r >= 0);
@@ -940,14 +934,18 @@ async function matchBrep(input: DetailMatchInput, held: Held[], b: Budget, out: 
     const vertices = matchVertices(was, now, edges, heldVertices, b);
     const wasItems = itemPlaces(was), nowItems = itemPlaces(now);
     const tolV = Math.max(maxTol(was, 'vertex'), maxTol(now, 'vertex'));
+    // Items by their first place's position, each side on a grid, so an item's search is near it, not over all.
+    const nearItemNow = new Near(2 * tolV, nowItems.map((p) => p?.[0])), nearItemWas = new Near(2 * tolV,
+      wasItems.map((p) => p?.[0]));
     const itemMatch = (k: number): Found => {
       const mine = wasItems[k];
       if (!mine) return { tier: 0, candidates: [] };
       const fits = (a: V3[] | undefined, c: V3[]) => !!a && a.length === c.length && a.every((p, q) => dist(p, c[q]!)
         <= tolV);
-      const there: number[] = [];
-      nowItems.forEach((p, j) => { b.work++; if (fits(p, mine)) there.push(j); });
-      const back = wasItems.filter((p) => fits(p, nowItems[there[0]!] ?? [])).length;
+      const there = nearItemNow.within(mine[0]!, tolV, b).filter((j) => fits(nowItems[j], mine));
+      const theirs = there.length ? nowItems[there[0]!]! : undefined;
+      const back = theirs ? nearItemWas.within(theirs[0]!, tolV, b).filter((i) => fits(wasItems[i], theirs)).length
+        : 0;
       return there.length === 1 && back === 1 ? { to: there[0]!, tier: 7, candidates: [] } : { tier: 0,
         candidates: there };
     };
@@ -975,44 +973,42 @@ async function matchBrep(input: DetailMatchInput, held: Held[], b: Budget, out: 
 }
 
 /** A mesh-only part's details by their content: each id's triangles', segments' or points' positions, hashed. */
-async function contentKeys(meshes: readonly Mesh[], kind: Held['kind']): Promise<Map<number, string>> {
-  const parts = new Map<number, number[][]>();
-  for (const m of meshes) {
-    const o = m.origin;
-    const put = (id: number | null, xs: number[]) => {
-      if (id === null) return;
-      parts.set(id, [...parts.get(id) ?? [], xs]);
-    };
-    if (kind === 'face') {
-      const pos = floatPositions(m), idx = wideIndices(m);
-      for (const r of m.faces) {
-        const xs: number[] = [];
-        for (let k = r.start; k < r.start + r.count; k++) {
-          const v = idx[k]!;
-          xs.push(pos[3 * v]! + o[0], pos[3 * v + 1]! + o[1], pos[3 * v + 2]! + o[2]);
+async function contentKeys(meshes: readonly Mesh[], kind: Held['kind'], count: { work: number }):
+  Promise<Map<number, string>> {
+  // Each id's coordinates, over every mesh in order, in one typed array per id: sized in a first pass, written in a
+  // second (a face can be a whole imported mesh, past what a number[] holds).
+  const visit = (put: (id: number, pos: ArrayLike<number>, v: number, o: readonly number[]) => void) => {
+    for (const m of meshes) {
+      const o = m.origin;
+      if (kind === 'face') {
+        const pos = floatPositions(m), idx = wideIndices(m);
+        for (const r of m.faces) {
+          if (r.source === null) continue;
+          for (let k = r.start; k < r.start + r.count; k++) put(r.source, pos, idx[k]!, o);
         }
-        put(r.source, xs);
+      } else if (kind === 'curve') {
+        const pos = m.curvePositions ?? new Float32Array(0);
+        for (const c of m.curves ?? []) {
+          if (c.source === null) continue;
+          for (let k = c.start; k < c.start + c.count; k++) put(c.source, pos, k, o);
+        }
+      } else if (kind === 'point') {
+        const pos = m.points ?? new Float32Array(0), ids = m.pointSources ?? [];
+        for (let k = 0; k < ids.length; k++) if (ids[k] !== null) put(ids[k]!, pos, k, o);
       }
-    } else if (kind === 'curve') {
-      const pos = m.curvePositions ?? new Float32Array(0);
-      for (const c of m.curves ?? []) {
-        const xs: number[] = [];
-        for (let k = c.start; k < c.start + c.count; k++) xs.push(pos[3 * k]! + o[0], pos[3 * k + 1]! + o[1],
-          pos[3 * k + 2]! + o[2]);
-        put(c.source, xs);
-      }
-    } else if (kind === 'point') {
-      const pos = m.points ?? new Float32Array(0);
-      (m.pointSources ?? []).forEach((id, k) => put(id, [pos[3 * k]! + o[0], pos[3 * k + 1]! + o[1],
-        pos[3 * k + 2]! + o[2]]));
     }
-  }
+  };
+  const size = new Map<number, number>();
+  visit((id) => { count.work++; size.set(id, (size.get(id) ?? 0) + 3); });
+  const flat = new Map<number, { xs: Float64Array<ArrayBuffer>; at: number }>();
+  for (const [id, n] of size) flat.set(id, { xs: new Float64Array(n), at: 0 });
+  visit((id, pos, v, o) => {
+    const f = flat.get(id)!;
+    f.xs[f.at++] = pos[3 * v]! + o[0]!, f.xs[f.at++] = pos[3 * v + 1]! + o[1]!, f.xs[f.at++] = pos[3 * v + 2]! + o[2]!;
+  });
   const out = new Map<number, string>();
-  for (const [id, lists] of parts) {
-    const flat = new Float64Array(lists.reduce((n, l) => n + l.length, 0));
-    let at = 0;
-    for (const l of lists) for (const x of l) flat[at++] = x;
-    const h = await sha256(flat);
+  for (const [id, f] of flat) {
+    const h = await sha256(f.xs);
     out.set(id, Array.from(h, (x) => x.toString(16).padStart(2, '0')).join(''));
   }
   return out;
@@ -1050,7 +1046,7 @@ async function matchMeshes(input: DetailMatchInput, held: Held[], b: Budget): Pr
     if (h.kind === 'edge' || h.kind === 'vertex') { out.push({ tier: 0, candidates: [] }); continue; }
     let k = keys.get(h.kind);
     if (!k) {
-      const w = await contentKeys(was, h.kind), n = await contentKeys(now, h.kind);
+      const w = await contentKeys(was, h.kind, b), n = await contentKeys(now, h.kind, b);
       const byKey = new Map<string, number[]>(), back = new Map<string, number>();
       for (const [id, v] of n) { const l = byKey.get(v); if (l) l.push(id); else byKey.set(v, [id]); }
       for (const v of w.values()) back.set(v, (back.get(v) ?? 0) + 1);
