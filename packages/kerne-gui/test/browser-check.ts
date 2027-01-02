@@ -16758,6 +16758,17 @@ await check('optree recording', async () => {
   })()`)).after as Seen;
   expect(part.triangles === 1 && JSON.stringify(part.rows) === JSON.stringify(rows),
     `the edits replayed alone: ${JSON.stringify(part)}`);
+  // The same with the first import's file from a URL that has other bytes: its import fails where the recording's
+  // ran, and the replay says so at that run.
+  const other = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const cut = rec.events.findIndex((e) => e.type === 'scene');
+    const report = await cadViewer.replay({ ...rec, events: rec.events.slice(0, cut) },
+      { files: [await glbFile('second.glb')], urls: { 'tri.obj': '/content/faces.glb' } });
+    return report.divergences.filter((d) => d.kind === 'ran').map((d) => [d.now, d.recorded]);
+  })()`)).after as [string[], string[]][];
+  expect(other.length > 0 && JSON.stringify(other[0]) === '[["a1"],[]]',
+    `another file in the import's place: ${JSON.stringify(other)}`);
   // (Without the first import's file: said, by its name, and that step not made.)
   expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'tri.obj') &&
     again.shortApplied === again.report.steps - 1, `a file not given: ${JSON.stringify([again.short,

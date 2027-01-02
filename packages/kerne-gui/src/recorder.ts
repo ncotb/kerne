@@ -19,6 +19,7 @@
 //            and SHA-256s; loaded: its report
 //   edit     an edit of the optree, where the viewer is its own server's client (an import is one, and no load):
 //            its edits, and the files its imports read, by hash (their URLs, or local files' names and sizes)
+//   ran      a run of the optree ended: the operations that failed (replay compares them with its own run's)
 //   scene    a new scene begun, or a saved scene's local files loaded (their names, sizes and SHA-256s)
 //   resize   the view's size, and the tree panel's width if dragged; status: the status line; error: an error in
 //            the page
@@ -98,6 +99,8 @@ export type RecordedEvent = { t: number } & (
    * its imports read, by their hashes (from `url` where they came from one, else local files given again).
    */
   | { type: 'edit'; edits: TreeEdit[]; fresh?: true; sources?: EditSource[] }
+  /** A run of the optree ended: the operations that failed, by id (what replay compares). */
+  | { type: 'ran'; failed: string[] }
   /** A new scene begun, or a saved scene's local files loaded, in everything's place. */
   | { type: 'scene'; action: 'new' | 'load'; files?: { name: string; size: number; sha256?: string }[] }
   | { type: 'resize'; width: number; height: number; side?: number }
@@ -333,7 +336,8 @@ export class Recorder {
     } else if (e.type === 'edit') {
       this.push({ type: 'edit', edits: e.edits, ...(e.fresh ? { fresh: true } : {}),
         ...(e.sources ? { sources: e.sources } : {}) });
-    } else if (e.type === 'scene') {
+    } else if (e.type === 'ran') this.push({ type: 'ran', failed: e.failed });
+    else if (e.type === 'scene') {
       const files = e.action === 'load' ? e.files.map((f) => ({ name: f.name, size: f.size } as { name: string;
         size: number; sha256?: string })) : undefined;
       this.push({ type: 'scene', action: e.action, ...(files ? { files } : {}) });
@@ -547,6 +551,18 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'edit') {
       if (await edit(e, at)) applied++;
+    } else if (e.type === 'ran') {
+      // A run ended there: the one here has by now (every row's outcome said), its failures compared.
+      const rows = () => ui.optree?.rows() ?? [];
+      for (let t = 0; t < 200 && rows().some((r) => r.state === 'unrun'); t++) {
+        await sleep(50);
+        await session.idle();
+      }
+      const now = rows().filter((r) => r.kind === 'operation' && r.state === 'failed').map((r) => r.id).sort();
+      const recorded = [...e.failed].sort();
+      if (ui.optree && JSON.stringify(now) !== JSON.stringify(recorded)) {
+        divergences.push({ kind: 'ran', at, now, recorded });
+      }
     } else if (e.type === 'scene') {
       if (e.action === 'new') await ui.scenes?.fresh();
       else {
@@ -735,8 +751,8 @@ export function legacyPath(path: string, viewer?: Viewer): string {
 }
 
 /** The events replay applies (and so waits for the viewer before). */
-const APPLIED = new Set<RecordedEvent['type']>(['load', 'edit', 'scene', 'control', 'api', 'select', 'camera', 'pick',
-  'state',
+const APPLIED = new Set<RecordedEvent['type']>(['load', 'edit', 'scene', 'ran', 'control', 'api', 'select', 'camera',
+  'pick', 'state',
   'detection', 'exportMeshing', 'detect', 'look', 'roll']);
 
 /** What a replay in real time shows besides the events themselves: the pointer, and the camera turning in drags. */

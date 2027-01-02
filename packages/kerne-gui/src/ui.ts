@@ -350,6 +350,8 @@ export type UiEvent =
    * everything's place); `sources`, the files its imports read, which the page gave with it.
    */
   | { type: 'edit'; edits: TreeEdit[]; fresh?: boolean; sources?: EditSource[] }
+  /** A run of the optree ended (the viewer as its own server's client): the operations that failed, by id. */
+  | { type: 'ran'; failed: string[] }
   /** A new scene begun, or a saved scene's files loaded, in everything's place. */
   | { type: 'scene'; action: 'new' }
   | { type: 'scene'; action: 'load'; files: File[] }
@@ -1835,6 +1837,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     });
     viewer.onRan = (ran) => {
       ranOutcomes = ran;
+      hooks.onEvent?.({ type: 'ran', failed: ran.filter((o) => o.status === 'failed').map((o) => o.operation) });
       shownTree = session.shared.optree;
       optreePanel?.refresh();
     };
