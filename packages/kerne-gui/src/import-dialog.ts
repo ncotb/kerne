@@ -25,8 +25,12 @@ const FAULTS: Readonly<Record<string, string>> = { subtree: 'Sub-tree', under: '
  * choices, which fills the address.
  */
 export async function askImport(o: { start: ImportChoice; url: string; picker?: () => HTMLElement;
-  check(c: ImportChoice): string | undefined; defaults(): ImportChoice; asDefaults: boolean }):
-  Promise<ImportAsked | undefined> {
+  check(c: ImportChoice): string | undefined; defaults(): ImportChoice; asDefaults: boolean;
+  /**
+   * An import being edited, as its title names it (`a2: bracket.step`): its source stays what it is, so no address,
+   * demo models or files are asked, and the answer is `{ files: true }` with the choices.
+   */
+  editing?: string }): Promise<ImportAsked | undefined> {
   const c: ImportChoice = { ...o.start, fixes: { ...o.start.fixes } };
   const more = { asDefaults: o.asDefaults };
   let url = o.url, fault: string | undefined;
@@ -67,26 +71,28 @@ export async function askImport(o: { start: ImportChoice; url: string; picker?: 
   const detection = [edges.add(c, 'edgeAngle', 0, 180, 1).name('Angle (degrees)'),
     typedPast(edges.add(c, 'edgeGrid', 0.0001, 1).name('Weld tolerance (mm)'))];
   gui.add(c, 'keep').name('Keep the original in the file');
-  gui.add(more, 'asDefaults').name('Use these as the defaults for later imports');
+  if (o.editing === undefined) gui.add(more, 'asDefaults').name('Use these as the defaults for later imports');
   refresh();
   for (;;) {
     const box = document.createElement('div');
     box.className = 'cv-import-options';
     box.append(gui.domElement);
-    const picker = o.picker?.();
+    const picker = o.editing === undefined ? o.picker?.() : undefined;
     if (picker) box.append(picker);
-    // (Drawn right to left: Import, Choose files..., Cancel, Defaults.)
-    const r = await showDialog({ key: 'import', title: 'Import', content: box,
+    // (Drawn right to left: Import, Choose files..., Cancel, Defaults; an import edited: OK, Cancel, Defaults.)
+    const r = await showDialog({ key: 'import', content: box,
+      title: o.editing === undefined ? 'Import' : `Edit ${o.editing}`,
       body: fault ? [`Not an import as it is: ${FAULTS[fault] ?? fault}.`] : [],
-      input: { label: 'URL', value: url, placeholder: 'https://..., or a path within the content root', top: true,
-        noFocus: true },
-      buttons: [{ label: 'Import', value: 'url', primary: true }, { label: 'Choose files...', value: 'files' },
-        { label: 'Cancel', value: 'cancel' }, { label: 'Defaults', value: 'defaults', action: () => {
-          const d = o.defaults();
-          Object.assign(c.fixes, d.fixes);
-          Object.assign(c, { ...d, fixes: c.fixes });
-          refresh();
-        } }] });
+      ...(o.editing === undefined ? { input: { label: 'URL', value: url,
+        placeholder: 'https://..., or a path within the content root', top: true, noFocus: true } } : {}),
+      buttons: [...(o.editing === undefined ? [{ label: 'Import', value: 'url', primary: true },
+        { label: 'Choose files...', value: 'files' }] : [{ label: 'OK', value: 'files', primary: true }]),
+      { label: 'Cancel', value: 'cancel' }, { label: 'Defaults', value: 'defaults', action: () => {
+        const d = o.defaults();
+        Object.assign(c.fixes, d.fixes);
+        Object.assign(c, { ...d, fixes: c.fixes });
+        refresh();
+      } }] });
     url = r.input?.trim() ?? '';
     fault = r.button === 'url' || r.button === 'files' ? o.check(c) : undefined;
     if (fault) continue;

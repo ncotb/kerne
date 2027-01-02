@@ -3,7 +3,7 @@
 // the source is kept in the file. No DOM here.
 
 import { HEAL_FIXES, type HealFix } from '@ncotb/cad-heal/options';
-import { isProblem, printStatement, refOf, word } from '@ncotb/kerne-optree/text';
+import { isProblem, printRef, printStatement, refOf, word } from '@ncotb/kerne-optree/text';
 import { decodeImport, encodeImport, IMPORT_DEFAULTS, IMPORT_KEY_ORDER, type ImportParams }
   from '@ncotb/kerne-pipeline/import-op';
 import type { TextEncoding } from '@ncotb/step-import';
@@ -70,14 +70,40 @@ export function keptChoice(c: ImportChoice, version: number): ImportChoice {
   return out as unknown as ImportChoice;
 }
 
+/** A choice's keys that are its source's own (OWN_KEYS), alone: what Defaults leaves as it was for an import edited. */
+export function ownOf(c: ImportChoice): Pick<ImportChoice, (typeof OWN_KEYS)[number]> {
+  const out = {} as Record<string, unknown>;
+  for (const k of OWN_KEYS) out[k] = c[k];
+  return out as Pick<ImportChoice, (typeof OWN_KEYS)[number]>;
+}
+
 /** What a choice's fault is at: a key of the import's line (`subtree`, `under`, `t`, `r`, `heal-fit`, ...). */
 export type ImportFault = { at: string };
 
 /**
- * The `import` line a choice makes for a source under a format version (its operation's id `a`: an insert numbers it),
- * or where the choice is no import's (`at`: the line's key at fault).
+ * The choice an import's parameters are (importLine's inverse, for editing one), or undefined where the dialog has
+ * no control for what it takes (`only=`'s names).
  */
-export function importLine(source: ImportParams['source'], c: ImportChoice, version: number):
+export function choiceOf(p: ImportParams, version: number): ImportChoice | undefined {
+  if (p.take.kind === 'only') return undefined;
+  const d = defaultImportChoice(version), fixes = {} as Record<HealFix, boolean>;
+  for (const f of HEAL_FIXES) fixes[f] = !p.heal.off.includes(f);
+  const r = p.placement.r;
+  return { take: p.take.kind, subtree: p.take.kind === 'subtree' ? p.take.path : '',
+    under: p.under === 'root' ? '' : printRef(p.under), x: p.placement.t[0], y: p.placement.t[1],
+    z: p.placement.t[2], axisX: r ? r[0] : d.axisX, axisY: r ? r[1] : d.axisY, axisZ: r ? r[2] : d.axisZ,
+    angle: r ? r[3] : 0, heal: p.heal.on, healFit: p.heal.fit, fixes, dropDegenerate: p.reading.dropDegenerate,
+    repairNestedEdges: p.reading.repairNestedEdges, creaseAngle: p.reading.creaseAngle,
+    encoding: p.reading.encoding ?? 'auto', edges: p.edges !== 'off',
+    edgeAngle: p.edges === 'off' ? d.edgeAngle : p.edges.angle,
+    edgeGrid: p.edges === 'off' ? d.edgeGrid : p.edges.grid, keep: p.keep };
+}
+
+/**
+ * The `import` line a choice makes for a source under a format version, or where the choice is no import's (`at`:
+ * the line's key at fault). `id`: its operation's (an insert numbers it anew; a change's is the one it changes).
+ */
+export function importLine(source: ImportParams['source'], c: ImportChoice, version: number, id = 'a'):
   { line: string } | ImportFault {
   const finite = (at: string, ...ns: number[]) => (ns.every((n) => Number.isFinite(n)) ? undefined : { at });
   const bad = finite('t', c.x, c.y, c.z) ?? finite('r', c.axisX, c.axisY, c.axisZ, c.angle)
@@ -94,11 +120,11 @@ export function importLine(source: ImportParams['source'], c: ImportChoice, vers
     reading: { dropDegenerate: c.dropDegenerate, repairNestedEdges: c.repairNestedEdges, creaseAngle: c.creaseAngle,
       ...(c.encoding !== 'auto' ? { encoding: c.encoding } : {}) },
     edges: c.edges ? { angle: c.edgeAngle, grid: c.edgeGrid } : 'off', keep: c.keep };
-  const op = encodeImport('a', params, version);
+  const op = encodeImport(id, params, version);
   // (Read back as a loaded file's line is: what the reader refuses is refused here, by its own rules.)
   const read = decodeImport(op, version);
   if (isProblem(read, 'optree.badOperation')) return { at: read.data.at };
   if (isProblem(read)) return { at: 'values' };
-  return { line: printStatement({ suppressed: false, type: 'import', args: [word('a'), ...op.args],
+  return { line: printStatement({ suppressed: false, type: 'import', args: [word(id), ...op.args],
     named: op.named }, IMPORT_KEY_ORDER) };
 }

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { HEAL_FIXES } from '@ncotb/cad-heal/options';
 import { OPTREE_VERSION, parseOptree } from '@ncotb/kerne-optree/text';
 import { decodeImport, type ImportParams } from '@ncotb/kerne-pipeline/import-op';
-import { defaultImportChoice, importLine, keptChoice, OWN_KEYS, type ImportChoice } from '../src/import-choice.ts';
+import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, OWN_KEYS, type ImportChoice }
+  from '../src/import-choice.ts';
 
 const V = OPTREE_VERSION;
 const HASH = 'ab'.repeat(32), OTHER = 'cd'.repeat(32);
@@ -94,6 +95,32 @@ test('kept as later imports\' defaults: everything but the source\'s own', () =>
   assert.equal(k.keep, true);
   assert.equal(k.creaseAngle, 10);
   assert.equal(k.fixes.orientShells, false);
+  assert.deepEqual(ownOf(c), { take: 'parts', subtree: 'p', under: 'a1.1', x: 1, y: 2, z: 3, axisX: 1, axisY: 0,
+    axisZ: 0, angle: 5 });
   // (A copy: the fixes kept aren't the dialog's own object.)
   assert.notEqual(k.fixes, c.fixes);
+});
+
+test('an import\'s parameters as the choice that makes them again, under its own id', () => {
+  const d = defaultImportChoice(V);
+  // Written by hand as a file might hold it, read by the pipeline's reader.
+  const line = `import a "m.obj" size=3 sha256=${HASH} take=parts under=a2.5 t=(0 4 0) r=(0 1 0 -30) heal=off `
+    + 'heal-off=(orientShells) heal-fit=0.5 drop-degenerate=no crease=12 encoding=utf-8 edges=off keep=yes';
+  const p = read(line), c = choiceOf(p, V)!;
+  assert.deepEqual({ ...c, fixes: undefined }, { ...d, fixes: undefined, take: 'parts', under: 'a2.5', y: 4, axisX: 0,
+    axisY: 1, axisZ: 0, angle: -30, heal: false, healFit: 0.5, dropDegenerate: false, creaseAngle: 12,
+    encoding: 'utf-8', edges: false, keep: true });
+  // (Every fix on but the one the line turns off: its list is the whole of what's off.)
+  assert.deepEqual(Object.entries(c.fixes).filter(([, on]) => !on).map(([f]) => f), ['orientShells']);
+  // The choice makes the parameters again, and the line carries the id given.
+  const again = importLine(p.source, c, V, 'a7');
+  assert.ok('line' in again);
+  assert.match(again.line, /^import a7 "m\.obj" /);
+  assert.deepEqual(read(again.line.replace('import a7 ', 'import a ')), p);
+  // The defaults' line, a sub-tree and detection's values.
+  assert.deepEqual(choiceOf(read(lineOf(d)), V), d);
+  const sub = choiceOf(read(lineOf({ ...d, take: 'subtree', subtree: 'x/y', edgeAngle: 11, edgeGrid: 0.25 })), V)!;
+  assert.deepEqual([sub.take, sub.subtree, sub.edges, sub.edgeAngle, sub.edgeGrid], ['subtree', 'x/y', true, 11, 0.25]);
+  // Names to take alone: no control for them.
+  assert.equal(choiceOf(read(`import a "m.step" size=3 sha256=${HASH} only=("p" "q")`), V), undefined);
 });

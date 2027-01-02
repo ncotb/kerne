@@ -43,7 +43,8 @@ import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
-import { defaultImportChoice, importLine, keptChoice, type ImportChoice } from './import-choice.ts';
+import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type ImportChoice }
+  from './import-choice.ts';
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askImport } from './import-dialog.ts';
@@ -69,7 +70,8 @@ import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutco
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
 import type { Outcome as RanOutcome } from '@ncotb/kerne-optree';
-import type { Optree } from '@ncotb/kerne-optree/text';
+import { isProblem, leaves, type Optree } from '@ncotb/kerne-optree/text';
+import { decodeImport } from '@ncotb/kerne-pipeline/import-op';
 import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from './tree-files.ts';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
@@ -1721,6 +1723,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       buttons: [{ label: 'OK', value: 'ok', primary: true }, { label: 'Cancel', value: 'cancel' }] });
     return r.button === 'ok' ? r.input?.trim() || undefined : undefined;
   };
+  /**
+   * Edit... on an operation: an import in Import's dialog, with its settings (its source stays); any other, and an
+   * import the dialog has no controls for, as its line (its id in it: what a change takes back).
+   */
+  const editOperation = async (id: string) => {
+    const tree = session.shared.optree, version = tree.version;
+    const op = leaves(tree.nodes).find((l) => l.operation.id === id)?.operation;
+    const params = op?.type === 'import' ? decodeImport(op, version) : undefined;
+    const start = params && !isProblem(params) ? choiceOf(params, version) : undefined;
+    if (params && !isProblem(params) && start) {
+      const line = (c: ImportChoice) => importLine(params.source, c, version, id);
+      const asked = await askImport({ start, url: '', asDefaults: false, editing: `${id}: ${params.source.name}`,
+        check: (c) => { const r = line(c); return 'at' in r ? r.at : undefined; },
+        defaults: () => ({ ...defaultImportChoice(version), ...ownOf(start) }) });
+      const made = asked && line(asked.choice);
+      if (made && 'line' in made) editTree([{ op: 'change', text: made.line }]);
+      return;
+    }
+    const text = await askedText('editOperation', `Edit ${id}`, 'Its line', linesOf(tree, [id]).trim(), 3);
+    if (text) editTree([{ op: 'change', text }]);
+  };
   if (alone) {
     const side = treeElement.parentElement!, pane = document.createElement('div');
     const divider = document.createElement('div');
@@ -1750,11 +1773,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       outcomes: () => ranOutcomes,
       edit: editTree,
       words: (p) => p.message,
-      // (An operation's line, its id in it: what a change takes back.)
-      editOperation: (id) => void askedText('editOperation', `Edit ${id}`, 'Its line',
-        linesOf(session.shared.optree, [id]).trim(), 3).then((text) => {
-        if (text) editTree([{ op: 'change', text }]);
-      }),
+      editOperation: (id) => void editOperation(id),
       renameGroup: (id, name) => void askedText('renameGroup', 'Rename Group', 'Name', name).then((to) => {
         if (to && to !== name) editTree([{ op: 'rename', id, name: to }]);
       }),
