@@ -253,7 +253,7 @@ Save writes in place of the files a scene was loaded from, where the browser gav
 
 One of several selected rows dragged moves them all, together at the place in the tree's order (`movesEdit`).
 
-**Step 8, not yet:** dragging on touch screens tried; the browser check's cases (step 10).
+**Step 8, touch:** a finger drags a selected row (a tap selects one first) and the bar; a drag that begins on a row not selected moves the list (`optree pane touch drags`, with real touches). Not tried on a device.
 
 **Step 9, built so far** (under `?pipeline=1`): a placement's node in the scene tree has an Operations group in its menu, each action an operation put in at the rollback bar (`scene-ops.ts` makes its line by kerne-optree's encoder and checks it by its reader; the dialogs in `scene-op-dialog.ts`): Rename..., Remove, Instantiate... (its definition placed again: a name, the component it goes under, a placement's numbers starting from its own), Move... and Reparent... (numbers), Stretch... (a part: a mirror or a scale along each axis, the placement switched to the copy or not). A Definitions section under the scene tree lists the definitions placed nowhere (`definitions.ts`: the components no occurrence places and the parts no part reference places), shown only where there are any, each with Instantiate..., Rename... and Remove on a click. A node's names for these come from the run (`NodeModel.operationNames`: its placement's, its definition's, and the definition's of the assembly above it).
 

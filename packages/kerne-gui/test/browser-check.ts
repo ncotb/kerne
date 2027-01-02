@@ -16790,6 +16790,65 @@ await check('optree pane drags', async () => {
   expect(JSON.stringify(r.still) === JSON.stringify(r.into) && !r.small.some((x) => x), `a press alone: ${
     JSON.stringify([r.still, r.small])}`);
 });
+// The optree pane under a finger: a drag that begins on a row not selected is the list's (nothing moves); a tap
+// selects a row, and a drag that begins on a selected row moves it; the bar is dragged as it is.
+await check('optree pane touch drags', async () => {
+  type Seen = { ids: string; triangles: number; selected: string[] };
+  const looks: Seen[] = [];
+  const evaluate = async (sessionId: string, expression: string) => ((await send('Runtime.evaluate', { expression,
+    returnByValue: true, awaitPromise: true }, sessionId)) as { result: { value: unknown } }).result.value;
+  await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    for (const n of ['one.glb', 'two.glb', 'three.glb']) {
+      await cadViewer.scenes.add([await glbFile(n)]);
+      await settled();
+    }
+    ui.setTree({ open: true });
+    await cadViewer.idle();
+    return true;
+  })()`, { phone: true, then: async (sessionId) => {
+    const look = `(async () => {
+      for (let t = 0; t < 100; t++) {
+        await new Promise((res) => setTimeout(res, 150));
+        await cadViewer.idle();
+        if (t > 1 && !cadViewer.optree.rows().some((r) => r.state === 'unrun')) break;
+      }
+      return { ids: cadViewer.optree.rows().map((r) => r.id || 'bar').join(' '), triangles: viewer.stats().triangles,
+        selected: [...cadViewer.optree.selected()] };
+    })()`;
+    const at = async (id: string, part: number) => await evaluate(sessionId, `(() => {
+      const b = document.querySelector(${JSON.stringify(id === 'bar' ? '.optree-row.bar'
+    : `.optree-row[data-id=${id}]`)}).getBoundingClientRect();
+      return [b.left + 60, b.top + b.height * ${part}];
+    })()`) as [number, number];
+    const touch = (type: string, p?: [number, number]) => send('Input.dispatchTouchEvent', { type,
+      touchPoints: p ? [{ x: p[0], y: p[1], id: 1 }] : [] }, sessionId);
+    const drag = async (from: string, to: string, part: number) => {
+      const a = await at(from, 0.5), b = await at(to, part);
+      await touch('touchStart', a);
+      for (let k = 1; k <= 8; k++) await touch('touchMove', [a[0], a[1] + (b[1] - a[1]) * k / 8]);
+      await touch('touchEnd');
+      looks.push(await evaluate(sessionId, look) as Seen);
+    };
+    looks.push(await evaluate(sessionId, look) as Seen);
+    await evaluate(sessionId, 'cadViewer.optree.select([])');
+    await drag('a3', 'a1', 0.1);
+    const a3 = await at('a3', 0.5);
+    await touch('touchStart', a3);
+    await touch('touchEnd');
+    looks.push(await evaluate(sessionId, look) as Seen);
+    await drag('a3', 'a1', 0.1);
+    await drag('bar', 'a1', 0.1);
+  } });
+  const [start, unselected, tapped, moved, barred] = looks;
+  expect(start?.ids === 'a1 a2 a3 bar' && start.triangles > 0, `three imports: ${JSON.stringify(start)}`);
+  expect(unselected?.ids === 'a1 a2 a3 bar', `a drag from a row not selected: ${JSON.stringify(unselected)}`);
+  expect(tapped?.ids === 'a1 a2 a3 bar' && JSON.stringify(tapped.selected) === '["a3"]', `a tap: ${
+    JSON.stringify(tapped)}`);
+  expect(moved?.ids === 'a3 a1 a2 bar' && moved.triangles === start!.triangles, `a drag from the selected row: ${
+    JSON.stringify(moved)}`);
+  expect(barred?.ids === 'a3 bar a1 a2' && barred.triangles * 3 === start!.triangles, `the bar dragged: ${
+    JSON.stringify(barred)}`);
+});
 // Save under ?pipeline=1: the first asks for a name and a form, then where each file goes; the next writes the same
 // files with no question, the scene as it is then; Save As... asks again, under the same name too, and a Save after
 // it writes where that said.
