@@ -416,6 +416,8 @@ constexpr double kOwnJunction = 0.1;
 constexpr double kHoleAreaRefine = 1e-3;
 constexpr int kHoleAreaDepth = 6;
 constexpr double kHoleAreaMargin = 4;
+/** The pairs of a coedge's samples a span of a holes-only candidate's loop is matched among (refinedArea). */
+constexpr int kHoleAreaWindow = 4;
 
 double nearest(double x, double to, double period) {
   return period > 0 ? x + std::round((to - x) / period) * period : x;
@@ -2831,25 +2833,52 @@ struct EdgeMesh::Impl {
         bulge(e, a, ta, m, tm, depth + 1);
         bulge(e, m, tm, b, tb, depth + 1);
       };
-    // (A span is its later point's owner's, the coedge that point lies on, at two consecutive samples of it at the
-    // span's points within its edge's tolerance: a point's own edge won't do, a junction's point carrying the edge
-    // before it and the closing point the first coedge's, so an edge sampled at its ends alone, last in its loop, has
-    // no point carrying it. The last point is the first again, so the span from it closes nothing.)
+    // (A span is its later point's owner's, the coedge that point lies on, between two consecutive samples of that
+    // coedge: the pair nearest the span's points (the sum of both ends' distances, each within the edge's tolerance)
+    // among the kHoleAreaWindow pairs from where the coedge's last span matched, its spans coming in its order. Never
+    // the first pair within the tolerance: wider than the samples' spacing, it lies elsewhere along the curve. Nor the
+    // samples the points name: a junction's point carries the edge before it and the closing point the first
+    // coedge's, so an edge sampled at its ends alone, last in its loop, has no point naming it. The last point is the
+    // first again, so the span from it closes nothing.)
+    int lastCo = -1, from = 0;
     for (size_t k = 0; k + 1 < c.pts.size(); k++) {
       const BoundaryPoint &p = c.pts[k], &q = c.pts[k + 1];
       if (p.kind != BoundaryPoint::edgeSample || q.kind != BoundaryPoint::edgeSample || c.owner[k + 1] < 0) continue;
       const int co = c.owner[k + 1], e = m.coedgeEdge(co);
       if (!edges[e].geom || poleAt(f, p.point) >= 0 || poleAt(f, q.point) >= 0) continue;
-      const CoedgeSamples& s = coedges[co].s;
+      if (co != lastCo) lastCo = co, from = 0;
+      const std::vector<int>& idx = coedges[co].s.index;
+      const std::vector<Vec3>& pts = edges[e].s.points;
       const double et = tols.edge(e);
-      for (size_t i = 0; i + 1 < s.index.size(); i++)
-        if (norm(edges[e].s.points[s.index[i]] - p.point) <= et &&
-            norm(edges[e].s.points[s.index[i + 1]] - q.point) <= et) {
-          bulge(e, p.uv, edges[e].s.t[s.index[i]], q.uv, edges[e].s.t[s.index[i + 1]], 0);
-          break;
-        }
+      int best = -1;
+      double bestSum = kInf;
+      const int to = std::min(static_cast<int>(idx.size()) - 1, from + kHoleAreaWindow);
+      for (int i = from; i < to; i++) {
+        const double da = norm(pts[idx[i]] - p.point), db = norm(pts[idx[i + 1]] - q.point);
+        if (da <= et && db <= et && da + db < bestSum) best = i, bestSum = da + db;
+      }
+      if (best < 0) continue;
+      from = best;
+      bulge(e, p.uv, edges[e].s.t[idx[best]], q.uv, edges[e].s.t[idx[best + 1]], 0);
     }
     return A;
+  }
+
+  /** Face f's loops' refined areas (EdgeMesh::loopAreas), each loop's coedges off its poles chained as makeCut does. */
+  std::vector<LoopArea> loopAreas(int f) const {
+    std::vector<LoopArea> out;
+    for (int i = 0; i < m.faceLoopCount(f); i++) {
+      const int l = m.faceFirstLoop(f) + i;
+      if (m.loopKind(l) == CBR_LOOP_VERTEX) continue;
+      const std::vector<int> all = bounding(l), cs = offPoles(f, all);
+      if (cs.empty()) continue;
+      const Chain ch = chain(f, cs, &all);
+      if (ch.pts.size() < 2) continue;
+      LoopArea a;
+      a.area = refinedArea(f, ch, a.err);
+      out.push_back(a);
+    }
+    return out;
   }
 
   /** The pole (singularity) a chain's every point is at, or -1. */
@@ -4321,6 +4350,7 @@ GivenPcurveCounts EdgeMesh::givenPcurves() const {
 const std::vector<TraceFallback>& EdgeMesh::traceFallbacks() const { return impl_->traceFallbacks; }
 const std::vector<Tangle>& EdgeMesh::tangles() const { return impl_->tangles; }
 FaceBoundary EdgeMesh::face(int f) const { return impl_->face(f); }
+std::vector<LoopArea> EdgeMesh::loopAreas(int f) const { return impl_->loopAreas(f); }
 
 bool EdgeMesh::projection(int c, const Pcurve*& out, bool& twin, double& madeWithin) const {
   if (c < 0 || c >= static_cast<int>(impl_->coedges.size())) return false;

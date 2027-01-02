@@ -254,6 +254,31 @@ int checkCoedges(const cadgeom::Model& m, const EdgeMesh& em, double gap, const 
 
 } // namespace
 
+TEST_CASE("a loop's area as the holes-only rule reads it (loopAreas): halfDisc's arc in many spans, each refined past "
+          "its chord, far along the arc as near its start") {
+  // Each span's bulge, the triangle from its chord to the arc's middle, is 3/4 of its circular segment as the spans
+  // shrink: the refined area misses about a quarter of the chord polygon's deficit from pi / 2 (the half disc's
+  // area), within its stated error; a span left as its chord misses all of its own.
+  cadgeom::Model m = load("halfDisc");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 1e-3;
+  EdgeMesh em(m, o);
+  const std::vector<Vec3>& p = em.edge(0).points;
+  REQUIRE(p.size() >= 13);
+  double chords = 0;  // the arc's chords closed by the diameter, on y = 0
+  for (size_t k = 0; k + 1 < p.size(); k++) chords += 0.5 * (p[k].x * p[k + 1].y - p[k + 1].x * p[k].y);
+  const double deficit = M_PI / 2 - chords;
+  REQUIRE(deficit > 0);
+  const std::vector<LoopArea> a = em.loopAreas(0);
+  REQUIRE(a.size() == 1u);
+  const double off = std::fabs(a[0].area - M_PI / 2);
+  if (!(off <= 0.5 * deficit && off <= a[0].err))
+    std::printf("  halfDisc: %zu samples, area %.12g off %.3g, the chords' deficit %.3g, err %.3g\n", p.size(),
+      a[0].area, off, deficit, a[0].err);
+  CHECK(off <= 0.5 * deficit);
+  CHECK(off <= a[0].err);
+}
 TEST_CASE("the cube: twelve lines, each one span, shared by its two faces' loops; the squares meshed to their area") {
   cadgeom::Model m = load("cube");
   REQUIRE(m.ok());

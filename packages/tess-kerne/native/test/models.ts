@@ -3875,6 +3875,47 @@ export function flowerHole(): BrepBuilder {
 }
 
 /**
+ * A plane annulus on z = 0 between radii 10 and 1, its outer circle's edge (and vertex) given a tolerance of 8: a
+ * span of that circle has its ends within the tolerance of other samples' as well as its own, as far as some 47
+ * degrees round. Its loops' directions say which is the hole: the outer counterclockwise about the face's normal.
+ * `against`: the face against its plane's sense, both loops reversed. Area 99 pi.
+ */
+export function wideToleranceAnnulus(against = false): BrepBuilder {
+  const b = new BrepBuilder();
+  const vo = b.addVertex({ point: [10, 0, 0], tolerance: 8 }), vi = b.addVertex({ point: [1, 0, 0] });
+  const outer = b.addEdge({ curve: planeCircle(b, 0, 0, 10, [1, 0, 0]), start: vo, end: vo, sameSense: true,
+    tolerance: 8 });
+  const inner = b.addEdge({ curve: planeCircle(b, 0, 0, 1, [1, 0, 0]), start: vi, end: vi, sameSense: true });
+  sheet(b, b.addFace({ surface: b.addSurface({ kind: 'plane', position: AXIS }), sameSense: !against, loops: [
+    { kind: 'edge', bound: 'outer', sense: true,
+      coedges: [{ edge: outer, orientation: against ? 'reversed' : 'forward' }] },
+    { kind: 'edge', bound: 'inner', sense: true,
+      coedges: [{ edge: inner, orientation: against ? 'forward' : 'reversed' }] }] }));
+  return b;
+}
+
+/**
+ * A sphere of radius 10 about the origin less its cap within 60 degrees of -y: one loop, the circle in y = -5 of
+ * radius sqrt(75) about (0, -5, 0), run clockwise about the sphere's outward normal there, its edge (and vertex)
+ * given a tolerance of 8, wider than its samples' spacing. A hole (the face loose): the sphere's natural extent less
+ * the cap.
+ * `against`: the face against its sphere's sense, the loop reversed. Area 300 pi.
+ */
+export function wideToleranceSphereHole(against = false): BrepBuilder {
+  const b = new BrepBuilder();
+  const rc = Math.sqrt(75);
+  const v = b.addVertex({ point: [rc, -5, 0], tolerance: 8 });
+  const circle = b.addCurve({ kind: 'circle', position: { origin: [0, -5, 0], axis: [0, -1, 0], xDir: [1, 0, 0] },
+    radius: rc });
+  const e = b.addEdge({ curve: circle, start: v, end: v, sameSense: true, tolerance: 8 });
+  const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: 10 }), sameSense: !against,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true,
+      coedges: [{ edge: e, orientation: against ? 'forward' : 'reversed' }] }] });
+  b.addItem({ kind: 'face', ref: face });
+  return b;
+}
+
+/**
  * A plane disc of radius 5 (two semicircles between (5, 0) and (-5, 0)) with two lobes its loop leaves and returns
  * to at one vertex (as LMP1's #1080908): at (5, 0) a circle of radius 1 in three arcs, at (-5, 0) one of radius 1
  * as a closed edge, both outside the disc. Area 27 pi.
@@ -5065,7 +5106,10 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   seamFlipped, polylineEdge, pcurveCircle, arcSegment, fold, twisted, wrongSense, zeroEdge, zeroEdgeHole,
   halfCylinderPcurves,
   halfCylinderApart, halfCylinderBare, halfCylinderWest, arcBand, cuspPocket: cuspPocket_,
-  cuspPocketMirrored, flowerHole, lobes,
+  cuspPocketMirrored, flowerHole, lobes, wideToleranceAnnulus: () => wideToleranceAnnulus(),
+  wideToleranceAnnulusAgainst: () => wideToleranceAnnulus(true),
+  wideToleranceSphereHole: () => wideToleranceSphereHole(),
+  wideToleranceSphereHoleAgainst: () => wideToleranceSphereHole(true),
   slitFromCorner, lunePinch, spindleApex: () => spindleCorner(0.005),
   hornQuarter: () => torusThroughAxis(true), spindleQuarter: () => torusThroughAxis(false),
   hornQuarterAgainst: () => torusThroughAxis(true, true), spindleQuarterAgainst: () => torusThroughAxis(false, true),

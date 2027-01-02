@@ -257,6 +257,14 @@ struct TraceFallback {
   const char* why;
 };
 
+/** A loop's signed area in (u, v) as the holes-only rule reads it, refined past its chords, and its error bound. */
+struct LoopArea {
+  /** The area, positive where the loop runs counterclockwise in (u, v). */
+  double area = 0;
+  /** The last bulges' absolute sum plus the shoelace's roundoff. */
+  double err = 0;
+};
+
 /** A boundary point of a face in (u, v). */
 struct BoundaryPoint {
   /**
@@ -469,6 +477,12 @@ public:
   const std::vector<Tangle>& tangles() const;
   /** Face f's boundary from the current samples (made each call: after split(), the new samples). */
   FaceBoundary face(int f) const;
+  /**
+   * The holes-only rule's reading of face f's edge loops, exposed for tests: each loop's signed area in (u, v),
+   * refined along its edges as the rule refines a candidate's before reading its sign, in the face's loop order;
+   * vertex loops, and loops of fewer than two points off the poles, left out.
+   */
+  std::vector<LoopArea> loopAreas(int f) const;
   /**
    * Face f's boundary from now on without its loops' uses wholly at a pole (FaceBoundary::droppedPoleUses), where it
    * kept some (keptPoleUses): kept, such a use projected can run the pole line there and back, its boundary then

@@ -1201,6 +1201,70 @@ TEST_CASE("a boundary touching itself at a vertex: a flower hole, lobes; one poi
     CHECK_EQ(sharedEdges(m, pm, c.model), 0);
   }
 }
+TEST_CASE("a plane annulus whose outer edge's tolerance spans much of its circle (wideToleranceAnnulus): meshed as its "
+          "loops say, the outer no hole, either way round") {
+  // Its spans' ends lie within the tolerance of other sample pairs of the circle too: the loops' sign in (u, v) is
+  // still the outer's counterclockwise about the face's normal, so not holes only; every triangle's centroid between
+  // the radii, facing the face's normal; the area 99 pi within the chords' 1e-3.
+  for (const bool against : {false, true}) {
+    const char* name = against ? "wideToleranceAnnulusAgainst" : "wideToleranceAnnulus";
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartMesher pm(m, options(1e-3, 0.1));
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  %s: %s\n", name, fm.cause.c_str());
+    REQUIRE(fm.status == cadgeom::Status::ok);
+    CHECK(!fm.holesOnly);
+    double area = 0;
+    int outside = 0, facing = 0;
+    for (size_t k = 0; k + 2 < fm.triangles.size(); k += 3) {
+      Vec3 a = fm.points[fm.triangles[k]], b = fm.points[fm.triangles[k + 1]], d = fm.points[fm.triangles[k + 2]];
+      area += 0.5 * cadgeom::norm(cadgeom::cross(b - a, d - a));
+      const double r = std::hypot((a.x + b.x + d.x) / 3, (a.y + b.y + d.y) / 3);
+      outside += !(r > 1 && r < 10);
+      facing += (against ? -1 : 1) * cadgeom::cross(b - a, d - a).z > 0;
+    }
+    const int n = static_cast<int>(fm.triangles.size() / 3);
+    if (outside || facing != n || !(std::fabs(area - 99 * M_PI) < 1e-3 * 99 * M_PI))
+      std::printf("  %s: area %.9g want %.9g, %d centroids outside, %d of %d facing\n", name, area, 99 * M_PI,
+        outside, facing, n);
+    CHECK_EQ(outside, 0);
+    CHECK_EQ(facing, n);
+    CHECK(std::fabs(area - 99 * M_PI) < 1e-3 * 99 * M_PI);
+  }
+}
+TEST_CASE("a sphere less a cap whose loop's edge has a tolerance wider than its spacing (wideToleranceSphereHole): the "
+          "loop a hole, the face the sphere less the cap, either way round") {
+  // Its loop's area in (u, v), refined along the circle, is against the face's sense by far more than its error: a
+  // hole, the face the sphere's natural extent less the cap (holesOnly). Every triangle's centroid, pushed out to the
+  // sphere, outside the cap (more than 60 degrees from -y), facing the face's normal; the area 300 pi within 1e-3.
+  for (const bool against : {false, true}) {
+    const char* name = against ? "wideToleranceSphereHoleAgainst" : "wideToleranceSphereHole";
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartMesher pm(m, options(1e-3, 0.1));
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  %s: %s\n", name, fm.cause.c_str());
+    REQUIRE(fm.status == cadgeom::Status::ok);
+    CHECK(fm.holesOnly);
+    double area = 0;
+    int inCap = 0, facing = 0;
+    for (size_t k = 0; k + 2 < fm.triangles.size(); k += 3) {
+      Vec3 a = fm.points[fm.triangles[k]], b = fm.points[fm.triangles[k + 1]], d = fm.points[fm.triangles[k + 2]];
+      const Vec3 g = cadgeom::cross(b - a, d - a), c = (1.0 / 3) * (a + b + d);
+      area += 0.5 * cadgeom::norm(g);
+      inCap += -c.y / cadgeom::norm(c) > 0.5;
+      facing += (against ? -1 : 1) * cadgeom::dot(g, c) > 0;
+    }
+    const int n = static_cast<int>(fm.triangles.size() / 3);
+    if (inCap || facing != n || !(std::fabs(area - 300 * M_PI) < 1e-3 * 300 * M_PI))
+      std::printf("  %s: area %.9g want %.9g, %d centroids in the cap, %d of %d facing\n", name, area, 300 * M_PI,
+        inCap, facing, n);
+    CHECK_EQ(inCap, 0);
+    CHECK_EQ(facing, n);
+    CHECK(std::fabs(area - 300 * M_PI) < 1e-3 * 300 * M_PI);
+  }
+}
 TEST_CASE("a loop touching itself at a vertex before a pole's fan (lunePinch): the fan's chain the loop's own") {
   // The lune and its cap: every triangle's centroid, pushed out to the sphere, in the lune (longitude 0.5 to 1.5)
   // or the cap (within 0.2 rad of its centre); the area 2 + 2 pi (1 - cos 0.2) within 2e-3; a fan at each pole.
