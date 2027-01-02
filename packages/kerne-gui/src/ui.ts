@@ -43,7 +43,8 @@ import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
-import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, saveTarget, typedUrl, urlName,
+import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, type SaveTarget, saveTarget, typedUrl,
+  urlName,
   type Source } from './sources.ts';
 import { askExport, type ExportChoice, rememberedExport, setExportMeshing, typedPast, type TypedRange }
   from './export-dialog.ts';
@@ -1657,6 +1658,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     save: saveTree,
   };
   /** Save (`ask`: Save As...): where asked first, while the click still allows a save dialog; then made and written. */
+  // Where the scene was last saved by the browser's save dialog, for Save to write there again without asking (the
+  // dialog's handles stay writable while the page lives): gone with the scene (New, Load), and never a download's.
+  let savedTo: { name: string; form: 'packed' | 'pair'; targets: SaveTarget[] } | undefined;
   const saveScene = async (ask: boolean) => {
     const last = fileOf(session.shared.file);
     let name = last?.name || 'scene', form: 'packed' | 'pair' = last?.form ?? 'packed';
@@ -1670,15 +1674,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       [name, form] = [baseName(r.input?.trim() || name), r.button];
     }
     try {
-      const targets = [];
-      for (const n of savedNames(name, form)) {
-        const t = await saveTarget(n);
-        if (!t) return say(`${n}: not saved`);
-        targets.push(t);
+      const again = !ask && savedTo?.name === name && savedTo.form === form ? savedTo.targets : undefined;
+      const targets: SaveTarget[] = again ?? [];
+      if (!again) {
+        for (const n of savedNames(name, form)) {
+          const t = await saveTarget(n);
+          if (!t) return say(`${n}: not saved`);
+          targets.push(t);
+        }
       }
       say(`saving ${name}...`);
       const files = await saveTree({ name, form });
       for (let i = 0; i < files.length && i < targets.length; i++) await targets[i]!.write([files[i]!.bytes.slice()]);
+      savedTo = targets.every((t) => t.how === 'saved') ? { name, form, targets } : undefined;
       say(`${files.map((f) => f.name).join(', ')}: ${targets[0]!.how}`);
     } catch (e) {
       failed(`saving ${name}`, e);
@@ -2524,6 +2532,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (remote && ev.type === 'began' && (ev.kind === 'run' || ev.kind === 'load'
       || (ev.kind === 'mesh' && session.shared.ran !== undefined))) openTree();
     if (alone) retitle();
+    // (Another scene: a Save asks where again.)
+    if (ev.type === 'reset') savedTo = undefined;
     if (remote && ev.stacks) stepControls();
     if (remote && detecting) {
       const x = detecting;
