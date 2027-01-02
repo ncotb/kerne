@@ -8,8 +8,8 @@
 
 /** FileSystemHandle's permission calls (not in every TypeScript DOM library). */
 export interface Permitted {
-  queryPermission?(o: { mode: 'read' }): Promise<PermissionState>;
-  requestPermission?(o: { mode: 'read' }): Promise<PermissionState>;
+  queryPermission?(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
+  requestPermission?(o: { mode: 'read' | 'readwrite' }): Promise<PermissionState>;
 }
 export type FileHandle = FileSystemFileHandle & Permitted;
 

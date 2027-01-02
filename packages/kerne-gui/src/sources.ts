@@ -209,7 +209,37 @@ interface SaverWindow {
 /** Where a file goes once it's made: written by the save dialog's choice, or downloaded. */
 export interface SaveTarget {
   how: 'saved' | 'downloaded';
+  /**
+   * Where writing needs the browser's leave (a file that was only read: handleTarget): asks for it, while the
+   * page's click still allows asking; false where it isn't given. Absent: nothing to ask.
+   */
+  ready?(): Promise<boolean>;
   write(parts: BlobPart[]): Promise<void>;
+}
+
+/** A file written through its handle, whole. */
+async function writeTo(handle: { createWritable(): Promise<{ write(data: Blob): Promise<void>;
+  close(): Promise<void> }> }, parts: BlobPart[]): Promise<void> {
+  const out = await handle.createWritable();
+  await out.write(new Blob(parts));
+  await out.close();
+}
+
+/**
+ * A file that was picked or dropped (its handle: file-handles.ts) as where a save goes: written in place, once the
+ * browser lets the page write what it was given to read (`ready`: its own question to the user, the first time).
+ */
+export function handleTarget(handle: FileHandle): SaveTarget {
+  const mode = { mode: 'readwrite' } as const;
+  return { how: 'saved', write: (parts) => writeTo(handle, parts), ready: async () => {
+    try {
+      return await handle.queryPermission?.(mode) === 'granted'
+        || await handle.requestPermission?.(mode) === 'granted';
+    } catch {
+      // (Asked without a click of the page's, or refused outright.)
+      return false;
+    }
+  } };
 }
 
 /**
@@ -231,11 +261,7 @@ export async function saveTarget(name: string, type?: { description: string; mim
       if ((e as Error).name === 'AbortError') return undefined;
       throw e;
     }
-    return { how: 'saved', write: async (parts) => {
-      const out = await handle.createWritable();
-      await out.write(new Blob(parts));
-      await out.close();
-    } };
+    return { how: 'saved', write: (parts) => writeTo(handle, parts) };
   }
   return { how: 'downloaded', write: async (parts) => {
     const a = document.createElement('a');

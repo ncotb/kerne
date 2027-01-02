@@ -45,8 +45,8 @@ import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { defaultImportChoice, importLine, keptChoice, type ImportChoice } from './import-choice.ts';
 import { askImport } from './import-dialog.ts';
-import { besideOf, contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, type SaveTarget,
-  saveTarget, typedUrl, urlName, type Source } from './sources.ts';
+import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
+  type SaveTarget, saveTarget, typedUrl, urlName, type Source } from './sources.ts';
 import { askExport, type ExportChoice, rememberedExport, setExportMeshing, typedPast, type TypedRange }
   from './export-dialog.ts';
 import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, meshingOf, stepMeshesOf, writesMeshes }
@@ -77,7 +77,7 @@ import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
 import { canCaptureTab, captureTab, composed, encode, modelRect, redrawWindow, type Rect } from './screenshot.ts';
-import { filesOf, type FileHandle } from './file-handles.ts';
+import { filesOf, handlesOf, type FileHandle } from './file-handles.ts';
 
 /** How many outcomes Ui.outcomes keeps. */
 const OUTCOMES_KEPT = 50;
@@ -1687,14 +1687,26 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         failed(files.map((f) => f.name).join(', ') || 'a saved scene', e);
         return { error: e.message };
       }
-      return sceneCommand({ type: 'load', file: 'packed' in ours ? fileRef(ours.packed)
+      const r = await sceneCommand({ type: 'load', file: 'packed' in ours ? fileRef(ours.packed)
         : { text: fileRef(ours.text), ...(ours.binary ? { binary: fileRef(ours.binary) } : {}) } });
+      // Save writes in place of what was loaded, where the browser gave the files' handles and they are every file
+      // a save of that name writes (a pair's binary beside its text by the same name).
+      const read = 'packed' in ours ? [ours.packed] : ours.binary ? [ours.text, ours.binary] : [ours.text];
+      const handles = handlesOf(read), name = baseName(read[0]!.name);
+      const form = 'packed' in ours ? 'packed' as const : 'pair' as const;
+      const names = savedNames(name, form);
+      if (!r.error && !r.superseded && handles && names.length === read.length
+        && names.every((n, i) => n === read[i]!.name)) {
+        savedTo = { name, form, targets: handles.map(handleTarget) };
+      }
+      return r;
     },
     save: saveTree,
   };
   /** Save (`ask`: Save As...): where asked first, while the click still allows a save dialog; then made and written. */
-  // Where the scene was last saved by the browser's save dialog, for Save to write there again without asking (the
-  // dialog's handles stay writable while the page lives): gone with the scene (New, Load), and never a download's.
+  // Where the scene was last saved by the browser's save dialog, or the files it was loaded from, for Save to write
+  // there again without asking (the dialog's handles stay writable while the page lives; a loaded file's once the
+  // browser has asked): gone with the scene (New, Load), and never a download's.
   let savedTo: { name: string; form: 'packed' | 'pair'; targets: SaveTarget[] } | undefined;
   const saveScene = async (ask: boolean) => {
     const last = fileOf(session.shared.file);
@@ -1709,7 +1721,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       [name, form] = [baseName(r.input?.trim() || name), r.button];
     }
     try {
-      const again = !ask && savedTo?.name === name && savedTo.form === form ? savedTo.targets : undefined;
+      let again = !ask && savedTo?.name === name && savedTo.form === form ? savedTo.targets : undefined;
+      // (A loaded file's: the browser asked now, while the click allows it, whether it may be written; where it
+      // may not, where the scene goes is asked as the first time.)
+      for (const t of again ?? []) {
+        if (t.ready && !await t.ready()) {
+          again = savedTo = undefined;
+          break;
+        }
+      }
       const targets: SaveTarget[] = again ?? [];
       if (!again) {
         for (const n of savedNames(name, form)) {
