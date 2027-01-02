@@ -176,6 +176,30 @@ export async function modelInput(src: Source, format: Format): Promise<ModelInpu
   return { format, bytes, name, ...(Object.keys(resources).length ? { resources } : {}) };
 }
 
+/** A file a model names beside it: the name the model writes, its SHA-256 (hex), and how its bytes are read again. */
+export interface Beside {
+  name: string;
+  sha256: string;
+  read(): Promise<Uint8Array>;
+}
+
+/**
+ * The files a model names beside it (modelInput's, found the same way and failing the same), each with its SHA-256
+ * and a way to read it again (its local file, or its address fetched): none of their bytes are kept.
+ */
+export async function besideOf(src: Source, format: Format): Promise<Beside[]> {
+  const found = (await modelInput(src, format)).resources ?? {};
+  const out: Beside[] = [];
+  for (const name of Object.keys(found).sort()) {
+    const local = src.siblings?.get(decodeURIComponent(name.split('/').pop() ?? ''));
+    const url = src.url;
+    out.push({ name, sha256: await hashOf(found[name]!.buffer as ArrayBuffer),
+      read: local ? async () => new Uint8Array(await local.arrayBuffer())
+        : async () => new Uint8Array((await fetchBytes(new URL(name, url).href)).bytes) });
+  }
+  return out;
+}
+
 interface SaverWindow {
   showSaveFilePicker?(o: { suggestedName?: string; types?: { description: string; accept: Record<string,
     string[]> }[] }): Promise<{ createWritable(): Promise<{ write(data: Blob): Promise<void>;

@@ -241,7 +241,9 @@ Then the server (`kerne-cli serve`): `checkLoad`, `WorkHost.source` over its roo
 
 **Healing is the import's, everywhere:** a run's scene comes once every import is healed, in the viewer working alone and under a server alike; until then the status line says the healing's count (`importing: healed 12 of 85 parts`, the pipeline's `importing` progress with the phase `healing`) and shows healing's spinner. Not taken: the unhealed scene shown first and replaced, and healing at meshing time (an import's result would no longer be healed).
 
-**Not yet:** the Import dialog (a URL or demo, what to take, where it goes, the importers' options, Keep the original); Save writing in place of a file that was loaded (it asks where the first time: a picked file's handle is read-only until asked); the old actions' removal; the workers' count and the device's limits as settings of the pipeline; `.gltf` files' buffers beside them; memory on a model of tens of millions of triangles; the browser check's cases for all of this (step 10).
+An import of a file that names others beside it (a `.gltf`'s buffers, an OBJ's materials) names them in its line (`resources=`), found among the files given with it or beside its address, and the page gives each when its server asks by its hash.
+
+**Not yet:** the Import dialog (a URL or demo, what to take, where it goes, the importers' options, Keep the original); Save writing in place of a file that was loaded (it asks where the first time: a picked file's handle is read-only until asked); the old actions' removal; the workers' count and the device's limits as settings of the pipeline; memory on a model of tens of millions of triangles; the browser check's cases for all of this (step 10).
 
 **Order:** the messages moved out of Node's module (kerne-pipeline); the local server as a class tested in Node with a pipeline of its own; the two workers and the switch; the stream and the client's new events; stable names in the node model; the File actions; links and drops. kerne-cli's serve learns `load`, `save`, `new` and `edit` in step 6, which the viewer under a server waits for.
 

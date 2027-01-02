@@ -43,9 +43,8 @@ import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
-import { contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, type SaveTarget, saveTarget, typedUrl,
-  urlName,
-  type Source } from './sources.ts';
+import { besideOf, contentUrl, fromFiles, fromUrl, hashOf, pickFiles, readAgain, saveFile, type SaveTarget,
+  saveTarget, typedUrl, urlName, type Source } from './sources.ts';
 import { askExport, type ExportChoice, rememberedExport, setExportMeshing, typedPast, type TypedRange }
   from './export-dialog.ts';
 import { EXPORT_FORMATS, type ExportMeshing, exportMeshingOf, meshingOf, stepMeshesOf, writesMeshes }
@@ -1579,9 +1578,15 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       given.set(src.sha256, file ? async () => new Uint8Array(await file.arrayBuffer())
         : url ? async () => new Uint8Array(await (await fetch(url)).arrayBuffer())
           : async () => new Uint8Array(bytes!.slice(0)));
+      // (The files it names beside it, a .gltf's buffers and an OBJ's materials: named in its line, asked for by
+      // their hashes as it is.)
+      const format = formatOf(src.name);
+      const beside = format ? await besideOf(src, format) : [];
+      for (const b of beside) given.set(b.sha256, b.read);
       await hasJoined;
       const line = `import a ${printValue(str(src.name))} ${url ? `url=${printValue(str(url))} ` : ''}`
-        + `size=${src.size} sha256=${src.sha256}`;
+        + `size=${src.size} sha256=${src.sha256}` + (beside.length ? ` resources=(${beside.map((b) =>
+          `(${printValue(str(b.name))} ${b.sha256})`).join(' ')})` : '');
       const fresh = add || session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
       if (!fresh || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
         throw new Error('the viewer\'s own server can\'t be reached');
