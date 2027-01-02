@@ -62,6 +62,7 @@ import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
 import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
+import type { Outcome } from '@ncotb/kerne-optree';
 import { Names } from '@ncotb/kerne-optree/text';
 import type { ClientHeld } from '@ncotb/kerne-pipeline/client-events';
 
@@ -527,6 +528,8 @@ export class Viewer {
   onMeshes?: () => void;
   /** File meshes' facts arrived (their records, judged): what Details says of them changed. */
   onMeshFacts?: () => void;
+  /** An optree's run said what became of each operation (before its scene comes). */
+  onRan?: (outcomes: Outcome[]) => void;
   /** `loadPhase` changed (the status line's spinner). Not onMeshes: nothing meshed has changed. */
   onPhase?: () => void;
   /** A click or tap on the view (where, in client coordinates), and what's under it. */
@@ -1956,7 +1959,10 @@ export class Viewer {
         // save its end: the session's and the tree panel's, nothing to draw.)
         if (RUN_EVENTS.has((ev as { type: string }).type)) {
           const ran = ev as unknown as FromConnection;
-          if (ran.type === 'ran') this.runNames = new Names(ran.names);
+          if (ran.type === 'ran') {
+            this.runNames = new Names(ran.names);
+            this.onRan?.(ran.outcomes);
+          }
           continue;
         }
         if (ev.type === 'importing') {

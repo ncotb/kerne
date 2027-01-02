@@ -77,6 +77,40 @@
       font: 12px/18px system-ui, -apple-system, "Segoe UI", sans-serif; border-right: 1px solid var(--panel-border);
     }
     #tree { position: absolute; inset: 0; overflow: hidden; }
+    /* The optree pane above the scene tree (ui.ts, optree-panel.ts), --optree-h its height, a divider dragged
+       between them. */
+    #side.has-optree { --optree-h: 30%; }
+    #optree { position: absolute; left: 0; right: 0; top: 0; height: var(--optree-h); overflow: auto; }
+    #optree-divider {
+      position: absolute; left: 0; right: 0; top: var(--optree-h); height: 5px; cursor: row-resize;
+      background: var(--panel-border); touch-action: none;
+    }
+    #optree-divider:hover { background: rgba(255, 154, 46, 0.5); }
+    #side.has-optree #tree { top: calc(var(--optree-h) + 5px); }
+    body.tree-closed #optree, body.tree-closed #optree-divider { visibility: hidden; }
+    .optree { user-select: none; -webkit-user-select: none; }
+    .optree-list { position: relative; min-width: max-content; padding-bottom: 18px; }
+    .optree-row { display: flex; align-items: center; gap: 4px; height: 18px; white-space: nowrap; cursor: default; }
+    .optree-row.selected { background: var(--row-selected); }
+    .optree-row.drop-into { box-shadow: inset 0 0 0 2px rgba(255, 154, 46, 0.9); }
+    .optree-row.suppressed .optree-name { text-decoration: line-through; color: var(--muted); }
+    .optree-row.rolledBack { color: var(--muted); }
+    .optree-row.failed { color: var(--failed-fg); }
+    .optree-id { color: var(--muted); font-size: 11px; }
+    /* A row's state: a dot, filled where it ran, hollow where no run has said, a cross where it failed. */
+    .optree-state { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor;
+      box-sizing: border-box; opacity: 0.7; }
+    .optree-row.ran .optree-state { background: currentColor; }
+    .optree-row.failed .optree-state { border-radius: 0; background: currentColor; opacity: 1; }
+    .optree-row.suppressed .optree-state, .optree-row.rolledBack .optree-state { border-style: dotted; }
+    /* The rollback bar: a line across the pane, dragged. */
+    .optree-row.bar { cursor: row-resize; touch-action: none; padding-right: 4px; }
+    .optree-bar { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 154, 46, 0.9); }
+    .optree.dragging, .optree.dragging .optree-row { cursor: grabbing; }
+    /* Where a drag would drop: a line in the gap. */
+    .optree-drop { position: absolute; right: 0; height: 2px; background: rgba(255, 154, 46, 0.9);
+      pointer-events: none; }
+    .optree-drop[hidden] { display: none; }
     /* Shut: no border, nothing in it to focus; its tab stays. */
     body.tree-closed #side { border-right: 0; box-shadow: none; }
     body.tree-closed #tree, body.tree-closed #side-handle { visibility: hidden; }

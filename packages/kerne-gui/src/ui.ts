@@ -44,6 +44,8 @@ import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
 import { gnomonShown } from './gnomon.ts';
 import { defaultImportChoice, importLine, keptChoice, type ImportChoice } from './import-choice.ts';
+import { OptreePanel } from './optree-panel.ts';
+import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
   type SaveTarget, saveTarget, typedUrl, urlName, type Source } from './sources.ts';
@@ -62,9 +64,12 @@ import { OwnLayer, type LayerChange } from './override-layers.ts';
 import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, type ToConnection }
   from './connection.ts';
 import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutcome,
-  type OverrideChange } from '@ncotb/kerne-session';
+  type OverrideChange, applyEdits, isEditFault, REFUSAL_MESSAGES, type RefusalData, sameRun, type TreeEdit }
+  from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
+import type { Outcome as RanOutcome } from '@ncotb/kerne-optree';
+import type { Optree } from '@ncotb/kerne-optree/text';
 import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from './tree-files.ts';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
@@ -72,7 +77,7 @@ import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } fr
 import { edgeRunShown, edgeValuesShown, showEdgeDetection, type EdgeRun } from './edge-dialog.ts';
 import type { DetectOn, EdgeDetection } from './edges.ts';
 import { compact } from './compact.ts';
-import { closeMenu, showMenu } from './context-menu.ts';
+import { closeMenu, type MenuEntry, showMenu } from './context-menu.ts';
 import { fromKeyboard, nextTriangleEdges, shortcutOf } from './shortcuts.ts';
 import { askScreenshot } from './screenshot-dialog.ts';
 import { showLink } from './link-dialog.ts';
@@ -154,10 +159,21 @@ export interface Ui {
    */
   scenes?: {
     fresh(): Promise<Record<string, unknown>>;
-    add(files: File[]): Promise<Record<string, unknown>>;
+    add(files: File[], choice?: Partial<ImportChoice>): Promise<Record<string, unknown>>;
     load(files: File[]): Promise<Record<string, unknown>>;
     save(request: { name: string; form: 'packed' | 'pair'; meshes?: boolean }):
       Promise<{ name: string; bytes: Uint8Array }[]>;
+  };
+  /**
+   * The optree pane, where the viewer is its own server's client: its rows as shown, edits of the optree sent (false
+   * where one can't be made), its selection, and a row's menu (none: the pane's own).
+   */
+  optree?: {
+    rows(): readonly OptreeRow[];
+    edit(edits: TreeEdit[]): boolean;
+    select(ids: readonly string[]): void;
+    selected(): readonly string[];
+    menu(row?: number): MenuEntry[];
   };
   /** The current model's URL, if it came from one. */
   currentUrl(): string | undefined;
@@ -1675,6 +1691,87 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     buttons: [{ label: 'Discard them', value: 'go' }, { label: 'Cancel', value: 'cancel', primary: true }] });
     return r.button === 'go';
   };
+  // The optree pane (the viewer alone), above the scene tree, a divider between them dragged: the session's optree
+  // with the last run's outcomes, while they are its run's (an edit that changes what runs leaves them an earlier
+  // tree's until its own run says).
+  let optreePanel: OptreePanel | undefined, ranOutcomes: readonly RanOutcome[] | undefined;
+  let shownTree: Optree | undefined;
+  let clip = '';
+  /** Edits of the optree sent; one the session would refuse is said instead, in its words. */
+  const editTree = (edits: TreeEdit[]): boolean => {
+    const r = applyEdits(session.shared.optree, edits);
+    if (isEditFault(r)) {
+      say(REFUSAL_MESSAGES['session.edit'](r as RefusalData['session.edit']), true);
+      return false;
+    }
+    if (session.send({ type: 'edit', edits })) return true;
+    say('the viewer\'s own server can\'t be reached', true);
+    return false;
+  };
+  /** The pane drawn again where the session's tree is another than it shows. */
+  const treeShown = () => {
+    const tree = session.shared.optree;
+    if (!optreePanel || tree === shownTree) return;
+    if (shownTree && !sameRun(shownTree, tree)) ranOutcomes = undefined;
+    shownTree = tree;
+    optreePanel.refresh();
+  };
+  const askedText = async (key: string, title: string, label: string, value: string, lines?: number) => {
+    const r = await showDialog({ key, title, body: [], input: { label, value, ...(lines ? { lines } : {}) },
+      buttons: [{ label: 'OK', value: 'ok', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+    return r.button === 'ok' ? r.input?.trim() || undefined : undefined;
+  };
+  if (alone) {
+    const side = treeElement.parentElement!, pane = document.createElement('div');
+    const divider = document.createElement('div');
+    pane.id = 'optree';
+    divider.id = 'optree-divider';
+    side.classList.add('has-optree');
+    side.prepend(pane, divider);
+    // (The divider dragged: the pane's height, kept within the panel.)
+    divider.addEventListener('pointerdown', (down) => {
+      divider.setPointerCapture(down.pointerId);
+      const move = (e: PointerEvent) => {
+        const box = side.getBoundingClientRect();
+        const h = Math.min(Math.max(e.clientY - box.top, 40), Math.max(40, box.height - 60));
+        side.style.setProperty('--optree-h', `${Math.round(h)}px`);
+      };
+      const end = () => {
+        divider.removeEventListener('pointermove', move);
+        divider.removeEventListener('pointerup', end);
+        divider.removeEventListener('pointercancel', end);
+      };
+      divider.addEventListener('pointermove', move);
+      divider.addEventListener('pointerup', end);
+      divider.addEventListener('pointercancel', end);
+    });
+    optreePanel = new OptreePanel(pane, {
+      tree: () => session.shared.optree,
+      outcomes: () => ranOutcomes,
+      edit: editTree,
+      words: (p) => p.message,
+      // (An operation's line, its id in it: what a change takes back.)
+      editOperation: (id) => void askedText('editOperation', `Edit ${id}`, 'Its line',
+        linesOf(session.shared.optree, [id]).trim(), 3).then((text) => {
+        if (text) editTree([{ op: 'change', text }]);
+      }),
+      renameGroup: (id, name) => void askedText('renameGroup', 'Rename Group', 'Name', name).then((to) => {
+        if (to && to !== name) editTree([{ op: 'rename', id, name: to }]);
+      }),
+      groupName: () => askedText('groupName', 'Group', 'Name', 'Group'),
+      clip: () => clip,
+      setClip: (lines) => {
+        clip = lines;
+        // (The system's clipboard too, where the page may write it: the lines are the text language's.)
+        void navigator.clipboard?.writeText(lines).catch(() => {});
+      },
+    });
+    viewer.onRan = (ran) => {
+      ranOutcomes = ran;
+      shownTree = session.shared.optree;
+      optreePanel?.refresh();
+    };
+  }
   /** The optree's file actions (File's, where the viewer is its own server's client). */
   const scenes = {
     fresh: () => sceneCommand({ type: 'new' }),
@@ -2567,6 +2664,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   /** What the session says: overrides made on the model; a selection not this page's own doing shown. */
   session.onEvent = (ev) => {
     const model = panel?.model;
+    treeShown();
     // (Another client come or gone: who is connected, said.)
     if (remote && (ev.type === 'joined' || ev.type === 'left') && ev.client !== remote.client) {
       say(connectedText(session.shared.clients));
@@ -3048,7 +3146,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
       'Selected', meshes) : []),
     openUrl,
-    ...(alone ? { scenes } : {}),
+    ...(alone ? { scenes, optree: { rows: () => optreePanel!.shown(), edit: editTree,
+      select: (ids: readonly string[]) => optreePanel!.select(ids), selected: () => optreePanel!.selected(),
+      menu: (row?: number) => optreePanel!.menuItems(row) } } : {}),
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },
     currentUrl: () => last?.url,
     refreshed: () => refreshed,

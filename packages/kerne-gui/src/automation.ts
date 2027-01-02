@@ -80,6 +80,8 @@ export interface CadViewer {
    * model's files imported into it, a saved scene's files loaded, the scene's files made (Ui's `scenes`).
    */
   scenes?: Ui['scenes'];
+  /** The optree pane, where the viewer runs its own pipeline: its rows, edits, selection and menus (Ui's `optree`). */
+  optree?: Ui['optree'];
   /** Settles once the start (?model= and the view in the address) is done. */
   readonly ready: Promise<void>;
   /** Opens a model by URL; resolves with its report once it's loaded (STEP: every part meshed), rejects if not. */
@@ -475,6 +477,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
     ...(ui.scenes ? { scenes: ui.scenes } : {}),
+    ...(ui.optree ? { optree: ui.optree } : {}),
     screenshot: (opts) => viewer.snapshot(opts),
     bench: async (opts) => {
       const model = ui.panel()?.model;
