@@ -54,10 +54,12 @@ function truthAndRenumber(s: Scene): Float64Array {
 
 /** What one match gave against the truth. */
 interface Tally { nodes: number; own: number; byTier: number[]; wrong: number; lost: number; tied: number;
-  missed: number }
-const tally = (): Tally => ({ nodes: 0, own: 0, byTier: TIERS.map(() => 0), wrong: 0, lost: 0, tied: 0, missed: 0 });
+  missed: number; ended: number }
+const tally = (): Tally => ({ nodes: 0, own: 0, byTier: TIERS.map(() => 0), wrong: 0, lost: 0, tied: 0, missed: 0,
+  ended: 0 });
 const addTo = (t: Tally, u: Tally) => {
   t.nodes += u.nodes; t.own += u.own; t.wrong += u.wrong; t.lost += u.lost; t.tied += u.tied; t.missed += u.missed;
+  t.ended += u.ended;
   u.byTier.forEach((n, i) => { t.byTier[i]! += n; });
 };
 
@@ -89,6 +91,7 @@ function judge(was: Model, now: Model, truth: Float64Array | undefined, plant: s
   const t = tally();
   t.nodes = ids.length;
   t.lost = r.lost.length;
+  t.ended = r.upwardEnded ? 1 : 0;
   const at = r.ledger.candidateAt;
   for (let k = 0; k + 1 < at.length; k++) if (at[k + 1]! > at[k]!) t.tied++;
   for (let k = 0; k < ids.length; k++) {
@@ -187,7 +190,8 @@ if (import.meta.main) {
   const line = (t: Tally, truth: boolean) => {
     const tiers = TIERS.slice(1).map((n, i) => `${n} ${t.byTier[i + 1]}`).join(', ');
     const judged = truth ? `; own ${t.own}, missed ${t.missed}, WRONG ${t.wrong}` : '';
-    return `${t.nodes} nodes: ${tiers}; lost ${t.lost} (tied ${t.tied})${judged}`;
+    const ended = t.ended ? `; upward pass ended at its budget ${t.ended}x` : '';
+    return `${t.nodes} nodes: ${tiers}; lost ${t.lost} (tied ${t.tied})${ended}${judged}`;
   };
 
   // Pairs across systems, and each file against itself.

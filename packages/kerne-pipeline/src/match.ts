@@ -90,6 +90,11 @@ export interface Carried {
    */
   content: number;
   /**
+   * Whether the content tier's upward pass ended at its budget (`UPWARD_WORK_PER_NODE`): the containers it hadn't
+   * reached left to tiers 4 and 5, so fewer matched, never a wrong one.
+   */
+  upwardEnded: boolean;
+  /**
    * Nodes matched by a key unique on both sides: a definition's kind and name; a placement's file id for the use, else
    * its own name (else its target's), under its parent as matched.
    */
@@ -111,6 +116,15 @@ export interface Carried {
 
 /** The ledger report's names of the tiers, by their number. */
 export const TIERS = ['', 'source', 'persistent', 'content', 'path', 'placement'] as const;
+
+/**
+ * The content tier's upward pass's budget, in pairs made and children compared per node of both sides. Matching every
+ * container once costs about 3 per node (its pair made from a child, then each side's children compared); the rest is
+ * room for a container judged again in later rounds as more of its children match, and for a few containers alike.
+ * Past it the round under way is dropped (a pairing judged on part of the candidates could look unique when it isn't)
+ * and the pass ends: what it would have matched goes on to tiers 4 and 5.
+ */
+export const UPWARD_WORK_PER_NODE = 16;
 
 /** A growing Int32Array (no number[] that can pass 2^27). */
 class Ints {
@@ -302,7 +316,7 @@ export function carryKeys(next: Scene, was: readonly NodeKeys[], wasNext: number
   };
   if (sameSource) pass(1, (i) => was[i]!.source, (i) => now[i]!.source);
   pass(2, (i) => was[i]!.persistent, (i) => now[i]!.persistent);
-  if (parts) contentTier(was, now, parts, wasMatch, nowMatch, match, tie, count);
+  const upwardEnded = parts ? contentTier(was, now, parts, wasMatch, nowMatch, match, tie, count) : false;
   pass(4, (i) => was[i]!.path, (i) => now[i]!.path);
   // A placement's keys need its parent matched (and its place, its target): their ids then the same on both sides
   // (the earlier side's index), the top's -1. Its parent and its target are definitions, all matched or not by now.
@@ -357,8 +371,8 @@ export function carryKeys(next: Scene, was: readonly NodeKeys[], wasNext: number
   const { candidateAt, candidates } = candidatesOf(order, { tieWas, tieWasGroup, tieNow, tieNowGroup, groups },
     (j) => (nowMatch[j]! < 0 ? ids[j]! : -1), was.length, count);
   const ledger: LedgerReport = { carried, lost: Int32Array.from(lost), candidateAt, candidates };
-  return { source: by[1]!, persistent: by[2]!, content: by[3]!, path: by[4]!, placement: by[5]!, fresh: made, lost,
-    work: count.work, ledger };
+  return { source: by[1]!, persistent: by[2]!, content: by[3]!, upwardEnded, path: by[4]!, placement: by[5]!,
+    fresh: made, lost, work: count.work, ledger };
 }
 
 /**
@@ -406,12 +420,13 @@ function candidatesOf(lost: Int32Array, t: { tieWas: Ints; tieWasGroup: Ints; ti
  * children paired by their kind, their target's class and their transform (those alike a tie); then upward, an
  * unmatched container matched to an earlier one where more than half the children of each place what the other's
  * children place, as matched, and the pairing is unique both ways, to a fixed point, each round from the containers
- * of the definitions matched in the last.
+ * of the definitions matched in the last: for each, its distinct unmatched containers on each side paired, within a
+ * budget (`UPWARD_WORK_PER_NODE`; true returned where it ended the pass).
  */
 function contentTier(was: readonly NodeKeys[], now: readonly NodeKeys[],
   parts: { was: readonly string[]; now: readonly string[] }, wasMatch: Int32Array, nowMatch: Int32Array,
   match: (i: number, j: number, t: number) => void, tie: (ws: ArrayLike<number>, ns: ArrayLike<number>) => void,
-  count: { work: number }): void {
+  count: { work: number }): boolean {
   const [w, n] = contentClasses([{ keys: was, parts: parts.was }, { keys: now, parts: parts.now }], count) as [
     { cls: Float64Array; weight: Float64Array }, { cls: Float64Array; weight: Float64Array }];
   const wasKids = placementsBy(was, 'parent'), nowKids = placementsBy(now, 'parent');
@@ -506,24 +521,46 @@ function contentTier(was: readonly NodeKeys[], now: readonly NodeKeys[],
     count.work += out.length;
     return out.sort();
   };
+  // A definition's distinct unmatched containers on one side, ascending.
+  const parentsOf = (keys: readonly NodeKeys[], uses: { at: Int32Array; list: Int32Array }, m: Int32Array,
+    d: number) => {
+    const out = new Ints();
+    for (let u = uses.at[d]!; u < uses.at[d + 1]!; u++) {
+      const p = keys[uses.list[u]!]!.place!.parent;
+      if (p >= 0 && m[p]! < 0) out.push(p);
+    }
+    const v = out.view().sort();
+    let k = 0;
+    for (let r = 0; r < v.length; r++) if (r === 0 || v[r] !== v[r - 1]) v[k++] = v[r]!;
+    count.work += v.length;
+    return v.subarray(0, k);
+  };
+  const budget = UPWARD_WORK_PER_NODE * (was.length + now.length);
+  let spent = 0;
   while (frontier.n) {
     const cand = new Ints();
     for (let f = 0; f < frontier.n; f++) {
-      const j = frontier.a[f]!, i = nowMatch[j]!;
-      for (let u = nowUses.at[j]!; u < nowUses.at[j + 1]!; u++) {
-        const pn = now[nowUses.list[u]!]!.place!.parent;
-        if (pn < 0 || nowMatch[pn]! >= 0) continue;
-        for (let v = wasUses.at[i]!; v < wasUses.at[i + 1]!; v++) {
-          const pw = was[wasUses.list[v]!]!.place!.parent;
-          count.work++;
-          if (pw >= 0 && wasMatch[pw]! < 0) cand.push(pn), cand.push(pw);
-        }
-      }
+      const j = frontier.a[f]!;
+      const pns = parentsOf(now, nowUses, nowMatch, j), pws = parentsOf(was, wasUses, wasMatch, nowMatch[j]!);
+      spent += pns.length + pws.length;
+      if (spent + cand.n / 2 + pns.length * pws.length > budget) return true;
+      for (const pn of pns) for (const pw of pws) cand.push(pn), cand.push(pw);
     }
+    count.work += cand.n / 2;
+    spent += cand.n / 2;
     // Each (now, earlier) candidate once, judged: more than half of each side's children shared.
     const m = cand.n / 2, idx = Int32Array.from({ length: m }, (_, k) => k);
     const c = cand.a;
     idx.sort((x, y) => c[2 * x]! - c[2 * y]! || c[2 * x + 1]! - c[2 * y + 1]!);
+    // The round's cost judged before it's begun: each distinct pair's children on both sides.
+    for (let k = 0; k < m; k++) {
+      const x = idx[k]!;
+      if (k > 0 && c[2 * x] === c[2 * idx[k - 1]!] && c[2 * x + 1] === c[2 * idx[k - 1]! + 1]) continue;
+      spent += nowKids.at[c[2 * x]! + 1]! - nowKids.at[c[2 * x]!]! + wasKids.at[c[2 * x + 1]! + 1]!
+        - wasKids.at[c[2 * x + 1]!]!;
+    }
+    count.work += m;
+    if (spent > budget) return true;
     const good = new Ints();
     for (let k = 0; k < m; k++) {
       const x = idx[k]!;
@@ -565,4 +602,5 @@ function contentTier(was: readonly NodeKeys[], now: readonly NodeKeys[],
     }
     frontier = nextFrontier;
   }
+  return false;
 }

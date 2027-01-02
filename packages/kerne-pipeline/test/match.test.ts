@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { identity, type Part, type Scene, sceneNodes } from '@ncotb/cad-scene';
 import { placedScene } from '../../cad-scene/test/unplaced.ts';
-import { carryIds, type Fragment } from '../src/index.ts';
+import { carryIds, type Fragment, UPWARD_WORK_PER_NODE } from '../src/index.ts';
 
 const ids = (s: Scene) => [...sceneNodes(s)].map((n) => n.node.id);
 const counts = (r: ReturnType<typeof carryIds>) => ({ source: r.source, persistent: r.persistent, content: r.content,
@@ -279,4 +279,44 @@ test('tier 3 upward: a deep chain matched from its foot up, round by round, in w
   };
   const [w1, w2] = [work(100), work(400)];
   assert.ok(w2 < 4.6 * w1, `${w1} ${w2}`);
+});
+
+/**
+ * A part S (key ks) placed `r` times by each of `n` containers, each placing a part of its own too (U, changed in
+ * `changed`, so no container matches by content), under one top component.
+ */
+function fasteners(n: number, r: number, changed: boolean): { scene: Scene; keys: string[] } {
+  const s = empty(), keys = ['ks'];
+  s.parts.push(part('S'));
+  for (let i = 0; i < n; i++) {
+    s.parts.push(part(`U${i}`));
+    keys.push(`ku${i}${changed ? 'x' : ''}`);
+    const parts = [{ part: i + 1, transform: at(0) }];
+    for (let k = 1; k <= r; k++) parts.push({ part: 0, transform: at(k) });
+    s.components.push({ name: `C${i}`, sources: [], properties: {}, parts, children: [] });
+  }
+  s.components.push({ name: 'T', sources: [], properties: {}, parts: [], children: Array.from({ length: n },
+    (_, i) => ({ component: i, transform: at(10 * i), sources: [], properties: {} })) });
+  s.roots.push({ component: n, transform: identity(), sources: [], properties: {} });
+  return { scene: numbered(s), keys };
+}
+
+test('tier 3 upward: a part placed many times under many changed containers: their distinct pairs, in a budget', () => {
+  const run = (n: number, r: number) => {
+    const was = fasteners(n, r, false), now = fasteners(n, r, true);
+    const nodes = ids(was.scene).length + ids(now.scene).length;
+    return { r: carryIds(renumbered(now.scene), fragment(was.scene, was.keys), false, now.keys), nodes };
+  };
+  // Ten containers placing S eight times each: their hundred pairs judged (not one per two uses, 6400, past the
+  // budget), each container alike with every other, so none matched upward; the budget not reached.
+  const small = run(10, 8);
+  assert.equal(small.r.upwardEnded, false);
+  // Twenty placing it 400 times: their 400 pairs fit, but comparing their children (802 each) passes the budget.
+  assert.equal(run(20, 400).r.upwardEnded, true);
+  // Hundreds: their pairs past the budget, so the pass ends before making them; the whole match's work (every tier's)
+  // a small multiple of the nodes whatever their number, where the pairs alone would grow sixteen times.
+  const a = run(300, 4), b = run(1200, 4);
+  assert.deepEqual([a.r.upwardEnded, b.r.upwardEnded], [true, true]);
+  assert.ok(b.r.work < 3 * UPWARD_WORK_PER_NODE * b.nodes);
+  assert.ok(b.r.work / b.nodes < 1.15 * (a.r.work / a.nodes));
 });
