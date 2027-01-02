@@ -124,20 +124,48 @@ test('blobs: kept while the state names them or their work goes on, an end\'s un
   assert.equal(server.blob('h6'), undefined);
   assert.ok(server.blob('h7') && server.blob('h1') && server.blob('h4'));
   assert.equal(server.take('nothing'), undefined);
+  // What's taken is the taker's own buffer, whole: a copy where the bytes are part of a larger buffer (the other
+  // part stays good when the first is transferred away), or where the state still names the blob.
+  send({ type: 'export', request: {} });
+  const both = new Uint8Array([1, 2, 3, 4, 5]);
+  await works[3]!.host.blobs.put(both.subarray(0, 2), 'export', 'p1');
+  await works[3]!.host.blobs.put(both.subarray(2), 'export', 'p2');
+  works[3]!.end('done', { blob: 'p1', second: { blob: 'p2', name: 'b' }, diagnostics: 'h1' });
+  await tick();
+  const p1 = server.take('p1')!;
+  assert.deepEqual([[...p1], p1.byteOffset, p1.buffer.byteLength], [[1, 2], 0, 2]);
+  structuredClone(p1, { transfer: [p1.buffer as ArrayBuffer] });
+  const p2 = server.take('p2')!;
+  assert.deepEqual([[...p2], p2.byteOffset, p2.buffer.byteLength], [[3, 4, 5], 0, 3]);
+  const stated = server.take('h1')!;
+  structuredClone(stated, { transfer: [stated.buffer as ArrayBuffer] });
+  assert.deepEqual([...server.blob('h1')!], [1, 1, 1]);
+  // A blob whose buffer is its own and that nothing else names is given as it is, no copy.
+  send({ type: 'export', request: {} });
+  const own = bytes(12);
+  await works[4]!.host.blobs.put(own, 'export', 'h12');
+  works[4]!.end('done', { blob: 'h12' });
+  await tick();
+  assert.equal(server.take('h12'), own);
   // One refused (ended failed) says why in a blob, kept too; what the end before named and nobody took goes.
   send({ type: 'export', request: {} });
-  await works[3]!.host.blobs.put(bytes(11), 'export', 'h11');
-  works[3]!.end('failed', { diagnostics: 'h11', refused: true });
+  await works[5]!.host.blobs.put(bytes(7), 'export', 'h7');
+  await works[5]!.host.blobs.put(bytes(8), 'export', 'h8');
+  works[5]!.end('done', { blob: 'h7', diagnostics: 'h8' });
+  await tick();
+  send({ type: 'export', request: {} });
+  await works[6]!.host.blobs.put(bytes(11), 'export', 'h11');
+  works[6]!.end('failed', { diagnostics: 'h11', refused: true });
   await tick();
   assert.deepEqual(['h7', 'h8', 'h11'].map((h) => !!server.blob(h)), [false, false, true]);
   // An end that names nothing kept leaves what the last named.
   send({ type: 'mesh' });
-  works[4]!.end('done', { blob: 'never put' });
+  works[7]!.end('done', { blob: 'never put' });
   await tick();
   assert.ok(server.blob('h11'));
   // A put with no hash is the pipeline's bug, not the store's to hash.
   send({ type: 'mesh' });
-  await assert.rejects(works[5]!.host.blobs.put(bytes(1), 'mesh'), /without its hash/);
+  await assert.rejects(works[8]!.host.blobs.put(bytes(1), 'mesh'), /without its hash/);
 });
 
 test('work stopped by the work that takes its place: told to the pipeline, and what it says and puts counts no more',

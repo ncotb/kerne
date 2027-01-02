@@ -79,13 +79,16 @@ export class LocalServer {
   }
 
   /**
-   * A blob an end's detail named (an export's file), given away: the bytes are the caller's, and it's kept no longer
-   * unless the state names it too.
+   * A blob an end's detail named (an export's file), given away: the bytes are the caller's, their buffer theirs
+   * alone and whole (to transfer), and it's kept no longer unless the state names it too. So a copy where the blob
+   * is still kept, or where its bytes are part of a buffer that holds more (a pair's two files can be one buffer's).
    */
   take(hash: string): Uint8Array | undefined {
     const bytes = this.blobs.get(hash);
     if (this.ended.delete(hash)) this.sweep();
-    return bytes;
+    if (!bytes) return undefined;
+    const whole = bytes.byteLength === bytes.buffer.byteLength;
+    return this.blobs.has(hash) || !whole ? bytes.slice() : bytes;
   }
 
   /** The page joins, or joins again (a connection made anew): welcomed with the state as it is. */

@@ -75,6 +75,11 @@ export interface CadViewer {
    * additions).
    */
   readonly version: number;
+  /**
+   * The scene as a file of kerne's own, where the viewer runs its own pipeline (`?pipeline=1`): a new scene, a
+   * model's files imported into it, a saved scene's files loaded, the scene's files made (Ui's `scenes`).
+   */
+  scenes?: Ui['scenes'];
   /** Settles once the start (?model= and the view in the address) is done. */
   readonly ready: Promise<void>;
   /** Opens a model by URL; resolves with its report once it's loaded (STEP: every part meshed), rejects if not. */
@@ -469,6 +474,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
       return id === undefined ? undefined : { path: model.pathOf(id), point: hit.point.toArray(),
         ...(hit.cap ? { cap: hit.cap } : {}) };
     },
+    ...(ui.scenes ? { scenes: ui.scenes } : {}),
     screenshot: (opts) => viewer.snapshot(opts),
     bench: async (opts) => {
       const model = ui.panel()?.model;

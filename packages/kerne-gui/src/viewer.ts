@@ -63,6 +63,7 @@ import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
 import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
 import { Names } from '@ncotb/kerne-optree/text';
+import type { ClientHeld } from '@ncotb/kerne-pipeline/client-events';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -2011,6 +2012,25 @@ export class Viewer {
             }
           }
           this.shown = gen;
+          // A run's parts that had their meshes already (the server's keep), for which no mesh, held or files event
+          // comes: each as those events would leave it (its measures, its file meshes' facts and the one drawn, the
+          // edges found on it, its model to fetch when read), and done.
+          const had = (ev as { held?: Map<number, ClientHeld> }).held;
+          for (const [part, h] of had ?? []) {
+            const p = scene.parts[part];
+            if (!p) continue;
+            if (h.measures) p.measures = h.measures;
+            const drawn = h.facts ? this.filesCame(graph, { type: 'files', part, meshes: h.facts,
+              ...(h.drawn !== undefined ? { drawn: h.drawn } : {}),
+              ...(h.foundEdges ? { foundEdges: h.foundEdges } : {}) }) : undefined;
+            if (drawn) added(part, drawn);
+            else if (h.foundEdges && graph.setFoundEdges(part, h.foundEdges).length) edgesAdded(part);
+            if (h.modelBlob && this.modelWants.named(gen, part, h.modelBlob)) this.wantModel(gen, part);
+            if (p.brep && graph.placements.has(part)) {
+              model.parts!.done++;
+              this.partDone(part);
+            }
+          }
           progress();
         } else if (ev.type === 'mesh') {
           const mesh = ev.mesh;
