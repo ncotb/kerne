@@ -253,6 +253,10 @@ Save writes in place of the files a scene was loaded from, where the browser gav
 
 **Step 8, not yet:** several selected nodes dragged together; the pane's height remembered; dragging on touch screens tried; the browser check's cases (step 10).
 
+**Step 9, built so far** (under `?pipeline=1`): a placement's node in the scene tree has an Operations group in its menu, each action an operation put in at the rollback bar (`scene-ops.ts` makes its line by kerne-optree's encoder and checks it by its reader; the dialogs in `scene-op-dialog.ts`): Rename..., Remove, Instantiate... (its definition placed again: a name, the component it goes under, a placement's numbers starting from its own), Move... and Reparent... (numbers), Stretch... (a part: a mirror or a scale along each axis, the placement switched to the copy or not). A node's names for these come from the run (`NodeModel.operationNames`: its placement's, its definition's, and the definition's of the assembly above it).
+
+**Step 9, not yet:** Definitions (unplaced definitions shown in the scene tree, with Instantiate and Remove on them); the component to go under chosen in the tree, here and in Import's dialog; Retarget; the actions on several selected nodes; New sub-assembly here (`component` with its `instantiate` in a group).
+
 **Order:** the messages moved out of Node's module (kerne-pipeline); the local server as a class tested in Node with a pipeline of its own; the two workers and the switch; the stream and the client's new events; stable names in the node model; the File actions; links and drops. kerne-cli's serve learns `load`, `save`, `new` and `edit` in step 6, which the viewer under a server waits for.
 
 ## Not in this plan

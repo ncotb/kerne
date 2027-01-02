@@ -47,6 +47,8 @@ import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type Impo
   from './import-choice.ts';
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
+import { askPlacement, askStretch } from './scene-op-dialog.ts';
+import { opLine, placementChoice, type SceneOp } from './scene-ops.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
   type SaveTarget, saveTarget, typedUrl, urlName, type Source } from './sources.ts';
@@ -2250,6 +2252,40 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
   // With `selection`, the menu of the selection (the view's background clicked while something's selected), `id` one
   // of it: its items act on all of it, its header says how many.
+  // The actions that make operations (the viewer alone), on a placement's node whose names a run gave: each an
+  // operation put in at the rollback bar, one that is no operation said instead.
+  const operationItems = (nodes: NodeModel, id: number): MenuEntry[] => {
+    const names = alone ? nodes.operationNames(id) : {}, node = names.placement;
+    if (!node) return [];
+    const n = nodes.nodes[id]!, matrix = n.object!.matrix.elements;
+    const make = (op: SceneOp) => {
+      const r = opLine(op);
+      if ('at' in r) say(`not an operation as given: ${r.at}`, true);
+      else editTree([{ op: 'insert', text: r.line }]);
+    };
+    const of = names.definition;
+    return [{ key: 'operations', label: 'Operations', divider: true, items: [
+      { key: 'opRename', label: 'Rename...', action: () => void askedText('opRename', 'Rename', 'Name', n.name)
+        .then((name) => { if (name && name !== n.name) make({ type: 'rename', node, name }); }) },
+      { key: 'opRemove', label: 'Remove', action: () => make({ type: 'remove', node }) },
+      { key: 'opInstantiate', label: 'Instantiate...', disabled: !of, action: () => void askPlacement({
+        key: 'opInstantiate', title: `Instantiate ${n.name}`, start: placementChoice(matrix),
+        under: names.under ?? '', name: '' }).then((a) => {
+        if (a) make({ type: 'instantiate', of: of!, under: a.under, at: a.at, name: a.name });
+      }) },
+      { key: 'opMove', label: 'Move...', action: () => void askPlacement({ key: 'opMove', title: `Move ${n.name}`,
+        start: placementChoice(matrix) }).then((a) => { if (a) make({ type: 'move', node, at: a.at }); }) },
+      { key: 'opReparent', label: 'Reparent...', action: () => void askPlacement({ key: 'opReparent',
+        title: `Reparent ${n.name}`, start: placementChoice(matrix), under: names.under ?? '' }).then((a) => {
+        if (a) make({ type: 'reparent', node, under: a.under, at: a.at });
+      }) },
+      { key: 'opStretch', label: 'Stretch...', disabled: n.kind !== 'part' || !of,
+        action: () => void askStretch(`Stretch ${n.name}`).then((a) => {
+          if (a) make({ type: 'stretch', part: of!, ...(a.mirror ? { mirror: a.mirror } : {}),
+            ...(a.scale ? { scale: a.scale } : {}), to: a.switch ? [node] : [] });
+        }) },
+    ] }];
+  };
   const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void, selection = false) => {
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!nodes) return;
@@ -2349,6 +2385,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
           action: () => showDetailsOf(selected, 'Selected') },
       ] },
+      ...operationItems(nodes, id),
       ...(!selection && errors + warnings ? [{ key: 'problems',
         label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name

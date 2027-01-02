@@ -502,6 +502,24 @@ export class NodeModel {
     return ref && printRef(ref);
   }
 
+  /**
+   * A placement's node as operations name it, where the scene is an optree's (setNames): its placement's stable name
+   * (an occurrence's or a part reference's), its definition's (the component's or the part's), and the definition's
+   * of the assembly it is under (none at the root). Each undefined where no operation made it, or for another node.
+   */
+  operationNames(id: number): { placement?: string; definition?: string; under?: string } {
+    const n = this.nodes[id];
+    if (!this.named || !n || (n.kind !== 'part' && n.kind !== 'assembly')) return {};
+    const defOf = (k: number): string | undefined => {
+      const def = this.nodes[k]?.object?.userData.def as number | undefined;
+      const ref = def === undefined ? undefined : this.named!.refOf(def);
+      return ref && printRef(ref);
+    };
+    const placement = this.stableOf(id), definition = defOf(id);
+    const under = this.nodes[n.parent]?.kind === 'assembly' ? defOf(n.parent) : undefined;
+    return { ...(placement ? { placement } : {}), ...(definition ? { definition } : {}), ...(under ? { under } : {}) };
+  }
+
   /** The node's key by stable names (setNames); undefined where a placement above it, or its own, has none. */
   private keyOf(id: number): string | undefined {
     const out: string[] = [];
