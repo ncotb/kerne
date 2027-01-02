@@ -372,7 +372,9 @@ export class SceneGraph implements Looks {
       g.name = occ.name ?? scene.components[inst.component]!.name;
       // (Its STEP ids: the occurrence's, then its component's; step-ids.ts.)
       const sources = stepIds([...occ.sources, ...scene.components[inst.component]!.sources]);
-      g.userData = { cad: 'assembly', component: inst.component, path: inst.path, sources };
+      // (`id`: its occurrence's scene id, where the scene has ids: what a run's stable names name it by.)
+      g.userData = { cad: 'assembly', component: inst.component, path: inst.path, sources,
+        ...(occ.id !== undefined ? { id: occ.id } : {}) };
       setMatrix(g, occ.transform);
       (parent ?? this.root).add(g);
       groups.set(inst.path.join('/'), g);
@@ -393,6 +395,7 @@ export class SceneGraph implements Looks {
         : `a ${words} copy of ${scene.parts[st!.of]?.name || 'a part'}`;
       // (firstFresh: ids from there up are the part's own, made after the file was read, no entity of it.)
       g.userData = { cad: 'part', part: pi.part, path: pi.path, sources, stepFaces: own.length > 0,
+        ...(pi.ref.id !== undefined ? { id: pi.ref.id } : {}),
         ...(scene.firstFreshId !== undefined ? { firstFresh: scene.firstFreshId } : {}),
         ...(stretched ? { stretched } : {}) };
       g.visible = pi.visible;

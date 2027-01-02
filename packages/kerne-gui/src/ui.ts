@@ -1510,7 +1510,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     reopening = src;
     awaiting = true;
     void open(async () => src, src.name, !!panel?.model, { fresh: true, off: [] })
-      .then((r) => { for (const f of waiting) f(r); });
+      .then((r) => {
+        // (One that another run's scene took the place of: its waiters are that one's.)
+        if (r.superseded) treeWaiters = waiting.concat(treeWaiters);
+        else for (const f of waiting) f(r);
+      });
   };
   /**
    * A source read (fromFiles, fromUrl) made the scene: a new optree with its import alone. Resolves as an open does,
@@ -1534,7 +1538,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       await hasJoined;
       const line = `import a ${printValue(str(src.name))} ${url ? `url=${printValue(str(url))} ` : ''}`
         + `size=${src.size} sha256=${src.sha256}`;
-      if (!session.send({ type: 'new' }) || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
+      const fresh = session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
+      if (!fresh || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
         throw new Error('the viewer\'s own server can\'t be reached');
       }
       return await new Promise((resolve) => treeWaiters.push(resolve));

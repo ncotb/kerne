@@ -38,6 +38,7 @@
 
 import * as THREE from 'three';
 import { segmentsOf } from '@ncotb/cad-scene';
+import { type Names, printRef, refOf } from '@ncotb/kerne-optree/text';
 import type { Geometry, GeometryKind } from './geometry-info.ts';
 import { DETECTED_EDGES, hideItems, itemsOf, MESH_MADE_EDGES } from './items.ts';
 import { pushAll } from './arrays.ts';
@@ -481,8 +482,46 @@ export class NodeModel {
     return p < 0 ? this.roots : this.detailNodes(p);
   }
 
-  /** The node's path (see the file's comment). */
+  private named: Names | undefined;
+
+  /**
+   * A run's names (kerne-optree's Names), where the scene is an optree's: a node's path is then its key under an
+   * optree, the stable names of the placements from a root down to it (`a1.3/a1.57`), then its detail below a part
+   * as a tree path has it (`faces/face#12`), so it names the same node however its siblings are named or ordered.
+   * None: tree paths.
+   */
+  setNames(names: Names | undefined): void {
+    this.named = names;
+  }
+
+  /** A placement's node's stable name; undefined for another node, or where no operation made its placement. */
+  private stableOf(id: number): string | undefined {
+    const n = this.nodes[id]!, sceneId = n.object?.userData.id as number | undefined;
+    if ((n.kind !== 'part' && n.kind !== 'assembly') || sceneId === undefined) return undefined;
+    const ref = this.named!.refOf(sceneId);
+    return ref && printRef(ref);
+  }
+
+  /** The node's key by stable names (setNames); undefined where a placement above it, or its own, has none. */
+  private keyOf(id: number): string | undefined {
+    const out: string[] = [];
+    for (let n = this.nodes[id]; n; n = this.nodes[n.parent]) {
+      if (n.kind === 'part' || n.kind === 'assembly') {
+        const name = this.stableOf(n.id);
+        if (name === undefined) return undefined;
+        out.push(name);
+      } else {
+        this.segmentsOf(this.siblingsOf(n.id));
+        out.push(this.segments.get(n.id)!);
+      }
+    }
+    return out.reverse().join('/');
+  }
+
+  /** The node's path (see the file's comment); its key by stable names where the scene is an optree's (setNames). */
   pathOf(id: number): string {
+    const key = this.named && this.keyOf(id);
+    if (key !== undefined) return key;
     const out: string[] = [];
     for (let n = this.nodes[id]; n; n = this.nodes[n.parent]) {
       this.segmentsOf(this.siblingsOf(n.id));
@@ -518,7 +557,23 @@ export class NodeModel {
     const segs = path.split('/');
     let siblings: readonly number[] = this.roots;
     let found: number | undefined;
-    for (let i = 0; i < segs.length; i++) {
+    // A key by stable names: its leading names each a placement among the last one's children, by scene id; what
+    // follows them a detail's path below the part. (A path that starts with no such name is a tree path.)
+    let from = 0;
+    if (this.named) {
+      for (; from < segs.length; from++) {
+        const ref = refOf(segs[from]!);
+        const sceneId = ref && this.named.sceneId(ref);
+        if (!ref) break;
+        found = sceneId === undefined ? undefined : siblings.find((id) => {
+          const n = this.nodes[id]!;
+          return (n.kind === 'part' || n.kind === 'assembly') && n.object?.userData.id === sceneId;
+        });
+        if (found === undefined) return undefined;
+        siblings = this.detailNodes(found);
+      }
+    }
+    for (let i = from; i < segs.length; i++) {
       this.segmentsOf(siblings);
       if (found !== undefined && this.nodes[found]!.kind === 'part') {
         const now = legacyDetail(segs.slice(i).join('/'));

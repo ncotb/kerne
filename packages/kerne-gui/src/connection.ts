@@ -18,7 +18,9 @@
 // The events are kept as the server said them, never decoded: decoded arrays are handed to the page (transferred),
 // and a blob asked for again comes from the browser's cache.
 
-import { decodeWorkEvent, DecodeError, type ClientEvent, type FetchBlob } from '@ncotb/kerne-pipeline/client-events';
+import { decodeWorkEvent, DecodeError, type ClientEvent, type FetchBlob, type RanEvent }
+  from '@ncotb/kerne-pipeline/client-events';
+import type { Made } from '@ncotb/kerne-optree/text';
 import type { CrossedError } from '@ncotb/kerne-pipeline/pipeline-port';
 import type { TessellationSettings } from '@ncotb/kerne-pipeline/settings';
 import type { EventBody, Json, ServerMessage, WorkEvent, WorkHost, WorkKind } from '@ncotb/kerne-session';
@@ -66,9 +68,13 @@ export type ToLocalServer =
   | { type: 'take'; n: number; hash: string };
 
 /** What the connection says to the page. */
+/** A run's `ran` as it crosses to the page: its names as their rows (a table's class doesn't cross threads). */
+export type CrossedRan = Omit<RanEvent, 'names'> & { names: [string, Made][] };
+
 export type FromConnection =
   /** The scene's events, as the model worker's a load's, and what ended it without one. */
-  | ((ClientEvent | { type: 'error'; message: string; code?: string }) & { load: number })
+  | ((Exclude<ClientEvent, RanEvent> | CrossedRan | { type: 'error'; message: string; code?: string })
+    & { load: number })
   | { type: 'cancelled'; id: number }
   /** A part's model asked for (`model`): its buffer, the page's to hold, or none where it couldn't be fetched. */
   | { type: 'model'; load: number; part: number; model?: ArrayBuffer }
@@ -377,7 +383,8 @@ export class SceneStream {
       return;
     }
     if (e.said.type === 'done') run.ended = true;
-    this.say(run, decodeWorkEvent(e.said, this.fetch).then((ev) => ({ ...ev, load: run.load })));
+    this.say(run, decodeWorkEvent(e.said, this.fetch).then((ev) => (ev.type === 'ran'
+      ? { ...ev, names: [...ev.names.entries()], load: run.load } : { ...ev, load: run.load })));
   }
 
   /**

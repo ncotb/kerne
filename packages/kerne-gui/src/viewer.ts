@@ -62,7 +62,7 @@ import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
 import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
-import type { ClientEvent } from '@ncotb/kerne-pipeline/client-events';
+import { Names } from '@ncotb/kerne-optree/text';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -263,7 +263,7 @@ function dispose(root: THREE.Object3D): void {
   });
 }
 
-/** The events of an optree's run that draw nothing (kerne-pipeline's client-events). */
+/** The events of an optree's run that draw nothing (kerne-pipeline's client-events); `ran` gives its names. */
 const RUN_EVENTS: ReadonlySet<string> = new Set(['tree', 'ran', 'saved']);
 
 export class Viewer {
@@ -1493,6 +1493,7 @@ export class Viewer {
     this.hovered = '';
     this.root = root;
     this.nodes = new NodeModel(root, looks);
+    this.nodes.setNames(this.runNames);
     this.nodes.setMeshMadeEdges(this.render.meshEdges);
     this.nodes.loadingParts = () => ({ parts: this.pending, healing: this.unhealed, version: this.pendingVersion });
     this.triangleEdgesOverridden = false;
@@ -1877,11 +1878,12 @@ export class Viewer {
     return this.worker;
   }
 
-  /** A run's own events as a load is told them (`tree`, `ran`, `saved`: kerne-pipeline's client-events). */
-  onRun?: (ev: ClientEvent) => void;
+  /** The names of the run whose scene this load shows (its `ran`, said before its scene); none: no run's. */
+  private runNames: Names | undefined;
 
   private async loadModel(src: Source, format: Format, gen: number, keep: boolean): Promise<void> {
     // (Another scene: the last's models, and any still coming, are dropped with it.)
+    this.runNames = undefined;
     this.modelsTo.clear();
     this.modelsEarly.clear();
     this.modelWants.clear();
@@ -1950,7 +1952,8 @@ export class Viewer {
         // (An optree's run says its tree, its operations' outcomes and the names they made before its scene, and a
         // save its end: the session's and the tree panel's, nothing to draw.)
         if (RUN_EVENTS.has((ev as { type: string }).type)) {
-          this.onRun?.(ev as unknown as ClientEvent);
+          const ran = ev as unknown as FromConnection;
+          if (ran.type === 'ran') this.runNames = new Names(ran.names);
           continue;
         }
         if (ev.type === 'importing') {

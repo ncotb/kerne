@@ -18,7 +18,7 @@ function stream(hold = false) {
     return hash;
   };
   const waiting = new Map<string, () => void>();
-  const posts: string[] = [], transfers: number[] = [];
+  const posts: string[] = [], transfers: number[] = [], rans: unknown[] = [];
   const s = new SceneStream(async (hash) => {
     if (hold) await new Promise<void>((r) => waiting.set(hash, r));
     const b = blobs.get(hash);
@@ -26,6 +26,8 @@ function stream(hold = false) {
     return b.slice();
   }, (m: FromConnection, transfer) => {
     transfers.push(transfer.length);
+    // (As the page gets it: across threads.)
+    if (m.type === 'ran') rans.push(structuredClone(m));
     if (m.type === 'reload') posts.push('reload');
     else if (m.type === 'error') posts.push(`${m.load}:error(${m.code ?? m.message})`);
     else if (m.type === 'edges') posts.push(`${m.load}:edges[${m.positions[0]}]`);
@@ -39,7 +41,7 @@ function stream(hold = false) {
   const settle = async () => {
     for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
   };
-  return { s, posts, transfers, event, said, scene, edges, done, blobs, settle,
+  return { s, posts, transfers, rans, put, event, said, scene, edges, done, blobs, settle,
     release: async (hash: string) => { waiting.get(hash)!(); await settle(); },
     /** An open's whole load, as work 1: importing, the scene, a part's edges, the end. */
     opened: (between = () => {}) => {
@@ -570,4 +572,18 @@ test('the connection: a load still going when a run begins is told nothing of th
   t.s.load(8);
   await t.settle();
   assert.deepEqual(t.posts.splice(0), ['8:importing', '8:scene', '8:edges[3]', '8:done']);
+});
+
+test('the connection: a run\'s names reach the page as their rows, before its scene', async () => {
+  const t = stream();
+  t.event({ type: 'began', work: 1, kind: 'run' });
+  t.said(1, { type: 'ran', outcomes: t.put([]), names: t.put([['a1', 0, 4], ['b2', 3, 9]]), notes: t.put([]) });
+  t.said(1, t.scene());
+  t.said(1, t.done());
+  t.event({ type: 'ended', work: 1, outcome: 'done' });
+  t.s.load(3);
+  await t.settle();
+  assert.deepEqual(t.posts, ['3:ran', '3:scene', '3:done']);
+  assert.deepEqual(t.rans, [{ type: 'ran', load: 3, outcomes: [], notes: [],
+    names: [['a1', { offset: 0, limit: 4 }], ['b2', { offset: 3, limit: 9 }]] }]);
 });
