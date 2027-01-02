@@ -1,10 +1,11 @@
 // The worker thread workerPipeline starts (worker-pipeline.ts): createPipeline here, served to the host's thread by
-// pipeline-port.ts's servePipeline over the thread's port.
+// pipeline-serve.ts's servePipeline over the thread's port.
 
 import { parentPort, workerData } from 'node:worker_threads';
 import { defaultWorkers, KernePool, oracleHere } from '@ncotb/kerne-workers';
 import { createPipeline, type PipelineOptions } from './pipeline.ts';
-import { crossed, type FromWorker, servePipeline, type ToWorker } from './pipeline-port.ts';
+import { crossed, type FromWorker, type ToWorker } from './pipeline-port.ts';
+import { servePipeline } from './pipeline-serve.ts';
 import type { TessellationSettings } from './settings.ts';
 import { Tessellation } from './tessellation.ts';
 

@@ -3,13 +3,15 @@
 // session's state, what it says, puts, reads and asks for, and how it ends, all as the host has them.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { test } from 'node:test';
 import { sha256 } from '@ncotb/cad-scene';
 import { parseOptree, printOptree } from '@ncotb/kerne-optree/text';
 import { emptyShared, type Effect, type Json, type Pipeline, type WorkEvent, type WorkHost }
   from '@ncotb/kerne-session';
 import { OpenError } from '../src/open-error.ts';
-import { type FromWorker, portPipeline, servePipeline, type ToWorker } from '../src/pipeline-port.ts';
+import { type FromWorker, portPipeline, type ToWorker } from '../src/pipeline-port.ts';
+import { servePipeline } from '../src/pipeline-serve.ts';
 
 const hex = async (b: Uint8Array) => Buffer.from(await sha256(new Uint8Array(b))).toString('hex');
 const start = (n: number): Extract<Effect, { start: number }> => ({ start: n, kind: 'run',
@@ -150,4 +152,14 @@ test('a stop reaches the worker once, and nothing the work says after it is pass
     await new Promise((r) => setTimeout(r, 0));
     port.lost('workerLost', 'gone');
     assert.deepEqual(await hung, { outcome: 'failed', detail: { error: 'gone', code: 'workerLost' } as Json });
+  });
+
+test('the host\'s side imports nothing heavy: the optree\'s text, the session, and open-error.ts, which imports nothing',
+  () => {
+    const from = (file: string) => [...fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
+      .matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(from('pipeline-port.ts'), ['./open-error.ts', '@ncotb/kerne-optree/text', '@ncotb/kerne-session']);
+    assert.deepEqual(from('open-error.ts'), []);
+    // (The check sees cad-scene where it is imported: the worker's side.)
+    assert.ok(from('pipeline-serve.ts').includes('@ncotb/cad-scene'));
   });

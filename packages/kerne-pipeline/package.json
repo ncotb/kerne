@@ -19,6 +19,7 @@
     "./part-model": "./src/part-model.ts",
     "./pipeline": "./src/pipeline.ts",
     "./pipeline-port": "./src/pipeline-port.ts",
+    "./pipeline-serve": "./src/pipeline-serve.ts",
     "./settings": "./src/settings.ts",
     "./shown": "./src/shown.ts",
     "./subtree": "./src/subtree.ts",

@@ -19,7 +19,9 @@
 // and a blob asked for again comes from the browser's cache.
 
 import { decodeWorkEvent, DecodeError, type ClientEvent, type FetchBlob } from '@ncotb/kerne-pipeline/client-events';
-import type { EventBody, ServerMessage, WorkEvent, WorkKind } from '@ncotb/kerne-session';
+import type { CrossedError } from '@ncotb/kerne-pipeline/pipeline-port';
+import type { TessellationSettings } from '@ncotb/kerne-pipeline/settings';
+import type { EventBody, Json, ServerMessage, WorkEvent, WorkHost, WorkKind } from '@ncotb/kerne-session';
 import { SLOTS } from './mesh-lending.ts';
 
 /** What the page says to the connection (the worker's messages in). */
@@ -47,7 +49,21 @@ export type ToConnection =
   /** Answered `synced` once everything the server's messages so far have to say to the page is posted. */
   | { type: 'sync'; n: number }
   /** The socket dropped and made again (the session's client asks, to join anew). */
-  | { type: 'again' };
+  | { type: 'again' }
+  | ToLocalServer;
+
+/** What the page says only to its own server (local-server-worker.ts), a viewer working alone. */
+export type ToLocalServer =
+  /**
+   * In `connect`'s place, once: the server made, with the settings and edge detection's values its session starts
+   * with, and its pipeline's worker set up (the settings a session's lay over, the pool's workers).
+   */
+  | { type: 'local'; settings: Record<string, Json>; detection: Json; defaults: TessellationSettings;
+    workers: number }
+  /** A `read` or `source` answered: the bytes (given away), none where the page has none, or why it failed. */
+  | { type: 'file'; id: number; name?: string; bytes?: Uint8Array; error?: CrossedError }
+  /** An end's blob asked for (an export's or a save's file), answered `blob`. */
+  | { type: 'take'; n: number; hash: string };
 
 /** What the connection says to the page. */
 export type FromConnection =
@@ -67,7 +83,17 @@ export type FromConnection =
   /** A `sync`'s answer. */
   | { type: 'synced'; n: number }
   /** A load (or a meshing again followed) told to its end: what it took here, for people measuring a network. */
-  | { type: 'measured'; measure: LoadMeasure };
+  | { type: 'measured'; measure: LoadMeasure }
+  | FromLocalServer;
+
+/** What only the page's own server says to it. */
+export type FromLocalServer =
+  /** A file a load names asked for (WorkHost.read), answered `file`. */
+  | { type: 'read'; id: number; file: Json }
+  /** An import's source asked for (WorkHost.source), answered `file`. */
+  | { type: 'source'; id: number; named: Parameters<NonNullable<WorkHost['source']>>[0] }
+  /** A `take`'s answer: the blob's bytes, the page's to keep; none where it isn't kept. */
+  | { type: 'blob'; n: number; bytes?: Uint8Array };
 
 /** What telling a scene took in the connection: the time from its asking to its end, and the blobs fetched for it. */
 export interface LoadMeasure { ms: number; blobs: number; bytes: number }
