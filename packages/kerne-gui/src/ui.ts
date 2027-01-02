@@ -1502,8 +1502,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // Override Appearance... with its Shared box on (`shareBox`; `sharing` while such a change is made): then it's
   // the session's, set to what the page shows of the node, and the page's own override of it is let go. (Not a
   // viewer that is its own server's only client: every override is its session's, so its scene's file has them.)
-  const own = remote && !alone ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined)
-    : undefined;
+  const own = remote && !alone
+    ? new OwnLayer((path) => session.shared.overrides.get(path) as AppearanceOverride | undefined) : undefined;
   const shareBox = { on: false };
   let sharing = false;
   /** What nodes show, by path: the session's override, with the page's own over it where it's a client. */
