@@ -25,6 +25,17 @@ export function placementChoice(m: ArrayLike<number>): PlacementChoice {
     axisZ: p.r ? p.r[2] : 1, angle: p.r ? p.r[3] : 0 };
 }
 
+/**
+ * Ids for the operations of a text to insert, none of them `taken` (the tree's operations' ids): an insert numbers
+ * a text's operations anew and points the text's references to them along, so a text's id that is also an
+ * operation of the tree the text refers to would have that reference pointed at the new operation.
+ */
+export function unusedIds(taken: ReadonlySet<string>, count: number): string[] {
+  const out: string[] = [];
+  for (let n = 0; out.length < count; n++) if (!taken.has(`n${n}`)) out.push(`n${n}`);
+  return out;
+}
+
 /** An action of the scene tree, with names as text (`a1.3`; `under` empty: the root). */
 export type SceneOp =
   | { type: 'rename'; node: string; name: string }
@@ -93,12 +104,13 @@ export function opLine(op: SceneOp, id = 'a'): { line: string } | { at: string }
 /**
  * The text a new sub-assembly's insert takes: a group named as it is, holding an empty component and its placement
  * under `under` (empty: the root). The ids are the text's own, the second line naming the first's component: an
- * insert numbers them, keeping that. Or where it is none, as opLine says.
+ * insert numbers them, keeping that (`ids`: the two operations', unusedIds's). Or where it is none, as opLine says.
  */
-export function subAssemblyText(name: string, under: string, at: PlacementChoice): { text: string } | { at: string } {
-  const made = opLine({ type: 'component', name }, 'a');
+export function subAssemblyText(name: string, under: string, at: PlacementChoice, ids: readonly string[] = ['a', 'b']):
+  { text: string } | { at: string } {
+  const made = opLine({ type: 'component', name }, ids[0]);
   if ('at' in made) return made;
-  const placed = opLine({ type: 'instantiate', of: 'a.1', under, at, name: '' }, 'b');
+  const placed = opLine({ type: 'instantiate', of: `${ids[0]}.1`, under, at, name: '' }, ids[1]);
   if ('at' in placed) return placed;
   const group = printStatement({ suppressed: false, type: 'group', args: [word('g'), { kind: 'string',
     text: name.trim() }], named: [] }, []);

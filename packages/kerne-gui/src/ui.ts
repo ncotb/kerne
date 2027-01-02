@@ -48,7 +48,7 @@ import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type Impo
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askPlacement, askStretch } from './scene-op-dialog.ts';
-import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, type SceneOp } from './scene-ops.ts';
+import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, unusedIds, type SceneOp } from './scene-ops.ts';
 import { unplacedDefinitions } from './definitions.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
@@ -1634,7 +1634,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       const start = importStart(session.shared.optree.version);
       const made = importLine({ name: src.name, ...(url ? { url } : {}), size: src.size, sha256: src.sha256,
         ...(beside.length ? { resources: beside.map((b) => ({ name: b.name, sha256: b.sha256 })) } : {}) },
-      { ...start, ...choice, fixes: { ...start.fixes, ...choice?.fixes } }, session.shared.optree.version);
+      { ...start, ...choice, fixes: { ...start.fixes, ...choice?.fixes } }, session.shared.optree.version,
+      freeIds(1)[0]);
       if ('at' in made) throw new Error(`not an import as chosen: ${made.at}`);
       const line = made.line;
       const fresh = add || session.shared.optree.nodes.length === 0 || session.send({ type: 'new' });
@@ -2294,8 +2295,11 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     pane.hidden = !list.length;
     side.style.setProperty('--defs-h', `${list.length ? pane.offsetHeight : 0}px`);
   };
+  // Ids for a text to insert that no operation of the tree has (scene-ops.ts's unusedIds says why).
+  const freeIds = (count: number) => unusedIds(new Set(leaves(session.shared.optree.nodes)
+    .map((l) => l.operation.id)), count);
   const operationMade = (op: SceneOp) => {
-    const r = opLine(op);
+    const r = opLine(op, freeIds(1)[0]);
     if ('at' in r) say(`not an operation as given: ${r.at}`, true);
     else editTree([{ op: 'insert', text: r.line }]);
   };
@@ -2310,8 +2314,24 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   ];
   // The actions that make operations (the viewer alone), on a placement's node whose names a run gave: each an
   // operation put in at the rollback bar, one that is no operation said instead.
-  const operationItems = (nodes: NodeModel, id: number): MenuEntry[] => {
+  const operationItems = (nodes: NodeModel, id: number, targets: number[]): MenuEntry[] => {
     const names = alone ? nodes.operationNames(id) : {}, node = names.placement;
+    if (alone && targets.length > 1) {
+      // On several: Remove alone, a line each, in one edit. A node under another of them goes with that one.
+      const chosen = new Set(targets), lines: string[] = [], ids = freeIds(targets.length);
+      for (const t of targets) {
+        let up = nodes.nodes[t]!.parent, inside = false;
+        for (; nodes.nodes[up] && !inside; up = nodes.nodes[up]!.parent) inside = chosen.has(up);
+        const name = inside ? undefined : nodes.operationNames(t).placement;
+        const r = name === undefined ? undefined : opLine({ type: 'remove', node: name },
+          ids[lines.length]);
+        if (r && 'line' in r) lines.push(r.line);
+      }
+      if (!lines.length) return [];
+      return [{ key: 'operations', label: 'Operations', divider: true, items: [{ key: 'opRemove',
+        label: `Remove ${compact(lines.length)}`, action: () => editTree([{ op: 'insert', text: lines.join('\n') }]) }],
+      }];
+    }
     if (!node) return [];
     const n = nodes.nodes[id]!, matrix = n.object!.matrix.elements;
     const make = operationMade;
@@ -2340,7 +2360,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         title: 'New sub-assembly', start: NO_PLACEMENT, under: (n.kind === 'assembly' ? of : names.under) ?? '',
         name: 'Sub-assembly' }).then((a) => {
         if (!a) return;
-        const r = subAssemblyText(a.name, a.under, a.at);
+        const r = subAssemblyText(a.name, a.under, a.at, freeIds(2));
         if ('at' in r) say(`not an operation as given: ${r.at}`, true);
         else editTree([{ op: 'insert', text: r.text }]);
       }) },
@@ -2450,7 +2470,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         { key: 'selectedDetails', label: 'Selected details', disabled: !selected.length,
           action: () => showDetailsOf(selected, 'Selected') },
       ] },
-      ...operationItems(nodes, id),
+      ...operationItems(nodes, id, targets),
       ...(!selection && errors + warnings ? [{ key: 'problems',
         label: `${count(errors, 'Error')}, ${count(warnings, 'Warning')}...`,
         action: () => void showProblems(name, mine, nodes.nodes[id]!.face ? name

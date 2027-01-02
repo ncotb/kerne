@@ -1,7 +1,7 @@
 // The scene tree's actions as lines: expectations written from kerne-optree's README's table of lines.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, type SceneOp } from '../src/scene-ops.ts';
+import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, unusedIds, type SceneOp } from '../src/scene-ops.ts';
 
 const line = (op: SceneOp): string => {
   const r = opLine(op);
@@ -61,6 +61,8 @@ test('a new sub-assembly: a group of a component and its placement', () => {
     { text: 'group g "Arm"\n  component a "Arm"\n  instantiate b a.1 under=a1.3 t=(1 -2.5 3)\nend' });
   assert.deepEqual(subAssemblyText('Arm', '', NO_PLACEMENT),
     { text: 'group g "Arm"\n  component a "Arm"\n  instantiate b a.1\nend' });
+  assert.deepEqual(subAssemblyText('Arm', 'a.2', NO_PLACEMENT, ['n0', 'n3']),
+    { text: 'group g "Arm"\n  component n0 "Arm"\n  instantiate n3 n0.1 under=a.2\nend' });
   assert.deepEqual(subAssemblyText('', '', NO_PLACEMENT), { at: 'name' });
   assert.deepEqual(subAssemblyText('Arm', 'x', NO_PLACEMENT), { at: 'under' });
   assert.deepEqual(subAssemblyText('Arm', '', { ...P, z: NaN }), { at: 't' });
@@ -72,4 +74,10 @@ test('a matrix as a dialog\'s numbers', () => {
     { x: 10, y: 20, z: 30, axisX: 0, axisY: 0, axisZ: 1, angle: 90 });
   assert.deepEqual(placementChoice([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 4, 5, 6, 1]), { ...NO_PLACEMENT, x: 4, y: 5,
     z: 6 });
+});
+
+test('ids for a text to insert, none the tree has', () => {
+  assert.deepEqual(unusedIds(new Set(), 3), ['n0', 'n1', 'n2']);
+  assert.deepEqual(unusedIds(new Set(['a1', 'n0', 'n2', 'n3']), 3), ['n1', 'n4', 'n5']);
+  assert.deepEqual(unusedIds(new Set(['n0']), 0), []);
 });
