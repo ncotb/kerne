@@ -18,6 +18,7 @@
     "./open-error": "./src/open-error.ts",
     "./part-model": "./src/part-model.ts",
     "./pipeline": "./src/pipeline.ts",
+    "./pipeline-port": "./src/pipeline-port.ts",
     "./settings": "./src/settings.ts",
     "./shown": "./src/shown.ts",
     "./subtree": "./src/subtree.ts",
