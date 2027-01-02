@@ -90,6 +90,13 @@ test('run: ran, the scene, each part meshed, the end; mesh again reuses the keep
     assert.equal(t1.at(-1), 'done');
     assert.ok(t1.includes('mesh') && t1.includes('files'), t1.join(' '));
     assert.deepEqual(sv.asked.map((a) => a.sha256).sort(), [hs, ht].sort());
+    // The cube's healing, said as its import's progress before the scene: its one part to heal, then healed.
+    const healing = first.slice(0, first.findIndex((e) => e.type === 'ran')).flatMap((e) => {
+      const p = e.type === 'importing' ? e.progress as { phase?: string; done?: number; total?: number } : undefined;
+      return p?.phase === 'healing' ? [[p.done, p.total]] : [];
+    });
+    assert.deepEqual(healing, [[0, 1], [1, 1]]);
+    assert.ok(!first.some((e) => e.type === 'healing' && (e.parts as number[]).length > 0));
     // The scene's sphere, before any mesh of this run: an estimate (the cube is a B-rep), holding the tetrahedron's
     // corners (the file's own numbers).
     const sphere = (sceneOf(sv, first) as unknown as { bounds?: { center: number[]; radius: number; from: string } })

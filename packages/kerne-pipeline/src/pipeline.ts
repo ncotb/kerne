@@ -676,8 +676,22 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         return input;
       };
       let told = -Infinity;
+      // An import's healing, said as its progress (the scene comes once every import is healed: nothing to mark in
+      // a tree yet): its parts' count as it begins and as it ends, and between them no more often than the rest.
+      const healing = { done: 0, total: 0 };
+      const healed = (ev: ModelEvent) => {
+        if (ev.type === 'healing') {
+          if (!ev.parts.length) return;
+          healing.done = 0, healing.total = ev.parts.length;
+        } else if (ev.type === 'healed') healing.done++;
+        else return;
+        const now = performance.now(), ends = healing.done === 0 || healing.done >= healing.total;
+        if (!ends && now - told < PROGRESS_MS) return;
+        told = now;
+        s.emit({ type: 'importing', progress: { phase: 'healing', done: healing.done, total: healing.total } });
+      };
       const prepared = await prepareImports(tree, st.fragments, keys, opened, { pool, workers: n, store: st.store,
-        cancelled, onProgress: (progress) => {
+        cancelled, emit: healed, onProgress: (progress) => {
           const now = performance.now();
           if (now - told < PROGRESS_MS) return;
           told = now;

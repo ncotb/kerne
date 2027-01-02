@@ -1934,6 +1934,8 @@ export class Viewer {
         `of ${p.total} parts${p.failed ? `, ${p.failed} failed` : ''}` : 'read')}`, data);
     };
     let ended: Extract<ModelEvent, { type: 'done' }> | undefined;
+    // Whether the scene's parts were healed before it came (an optree's run: said as the import's progress).
+    let healedFirst = false;
     this.meshing = true;
     try {
       const msg: ToModelWorker = { type: 'load', load: gen, ...(input ? { input } : {}), settings: { ...this.settings,
@@ -1958,7 +1960,12 @@ export class Viewer {
           continue;
         }
         if (ev.type === 'importing') {
-          // STEP's phases (a large file said only "importing" for seconds).
+          // STEP's phases (a large file said only "importing" for seconds). An optree's run heals each import before
+          // its scene comes: the healing phase's then, with nothing left to heal once the scene is there.
+          if (ev.progress.phase === 'healing') {
+            healedFirst = true;
+            this.setPhase('healing');
+          }
           this.tell(`${importing}: ${importPhase(ev.progress)}...`, { phase: 'importing', step: ev.progress.phase,
             ...(ev.progress.total ? { done: ev.progress.done ?? 0, total: ev.progress.total } : {}) });
           continue;
@@ -1978,8 +1985,9 @@ export class Viewer {
             ...(read?.data ? { textEncoding: { ...read.data } } : {}) };
           // (Not told: the tree is new, drawn after, and nothing meshed has changed.)
           this.setPending(brep, false);
-          if (this.healExpected) this.setUnhealed(brep, false);
+          if (this.healExpected && !healedFirst) this.setUnhealed(brep, false);
           else if (brep.length) this.setPhase('meshing');
+          else if (healedFirst) this.setPhase('loading');
           this.show(graph.root, model, graph, keep);
           this.graph = graph;
           this.display.updateWorldMatrix(true, false);
