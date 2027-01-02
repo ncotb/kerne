@@ -410,6 +410,11 @@ test('a fragment from a file: imported, edges found, parts in the store; made ag
   assert.equal(same.parts[0]!.id, 77);
   const other = (await importFragment(input(), k.params, { store, earlier: renamed }))!.scene;
   assert.ok(other.parts[0]!.id! >= 78);
+  // Given as the earlier fragment (its part keys): the same geometry matches by content, whatever the bytes; its root
+  // placement by its place.
+  const byContent = (await importFragment(input(), k.params, { store, earlier: { ...made, scene: renamed } }))!;
+  assert.deepEqual([byContent.scene.parts[0]!.id, byContent.ledger!.carried.map((c) => c.tier)],
+    [77, ['content', 'placement']]);
   // Found once: the mesh has its edges now. Edges off: none found.
   assert.equal(detectEdges(f, { edges: { angle: 30, grid: 0.001 } }), 0);
   const bare = (await importFragment({ format: 'stl', bytes: TET, name: 't.stl' }, { ...k.params, edges: 'off' },
@@ -433,24 +438,25 @@ test('prepareImports: an import made again carries ids by source only where its 
     const made = async (line: string) => {
       const t = tree([line]);
       assert.equal((await prepareImports(t, fragments, await importKeys(t), open, { store })).size, 0);
-      return fragments.latest('a1')!.scene;
+      return fragments.latest('a1')!;
     };
-    // Its part renamed in the fragment kept, so only its source (stl #0) can match it.
-    const rename = (s: Scene) => {
-      s.parts[0]!.name = 'old';
-      s.parts[0]!.id = 77;
-      s.nextId = Math.max(s.nextId ?? 0, 78);
+    // Its part renamed in the fragment kept, and its geometry key another, so only its source (stl #0) can match it.
+    const rename = (f: Fragment) => {
+      f.scene.parts[0]!.name = 'old';
+      f.scene.parts[0]!.id = 77;
+      f.scene.nextId = Math.max(f.scene.nextId ?? 0, 78);
+      f.partKeys[0] = 'another';
     };
     rename(await made(LINE));
     assert.equal(fragments.latestSource('a1'), HASH);
     // Other options (another key: made again), the same hash: carried.
     const moved = await made(`${LINE} edges=off`);
-    assert.equal(moved.parts[0]!.id, 77);
+    assert.equal(moved.scene.parts[0]!.id, 77);
     rename(moved);
     // Another hash (the same bytes opened, but the line says they differ): fresh; that hash now the latest's.
     const other = 'cd'.repeat(32);
     const revised = await made(`import a1 "t.stl" size=${TET.length} sha256=${other}`);
-    assert.ok(revised.parts[0]!.id! >= 78);
+    assert.ok(revised.scene.parts[0]!.id! >= 78);
     assert.equal(fragments.latestSource('a1'), other);
     // Kept without a source: none said, so none matches by source.
     fragments.set('k', fragments.latest('a1')!, 'a1');

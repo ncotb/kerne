@@ -403,12 +403,13 @@ const outcomesOf = (sv: ReturnType<typeof server>, evs: readonly WorkEvent[]) =>
   return decodeBlob(sv.blobs.kept.get(ran.outcomes as string)!.bytes) as Outcome[];
 };
 
-/** TET as another solid: its part named `u`, other bytes. */
-const TET_U = new TextEncoder().encode(new TextDecoder().decode(TET).replaceAll('solid t', 'solid u'));
+/** TET as another solid: its part named `u`, a corner moved (so neither its name nor its geometry matches). */
+const TET_U = new TextEncoder().encode(new TextDecoder().decode(TET).replaceAll('solid t', 'solid u')
+  .replaceAll('vertex 1 0 0', 'vertex 2 0 0'));
 
 /**
- * A server where a1 imported TET, then was made again from TET_U (its part renamed: every number lost, fresh ones
- * given), and a2 renames what a1 made last (a1.3, the part u): the ledger of the second make, the names it left.
+ * A server where a1 imported TET, then was made again from TET_U (renamed, a corner moved: every number lost, fresh
+ * ones given), and a2 renames what a1 made last (a1.3, the part u): the ledger of the second make, the names it left.
  */
 async function remade(more: Parameters<typeof server>[7] = {}) {
   const tet = TET.slice(), u = TET_U.slice();

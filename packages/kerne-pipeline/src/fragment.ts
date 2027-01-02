@@ -147,8 +147,11 @@ export interface FragmentOptions {
   workers?: number;
   /** The part store its parts go into. */
   store: PartStore;
-  /** The fragment of the same import made before, whose ids its matching nodes take (carryIds). */
-  earlier?: Scene;
+  /**
+   * The fragment of the same import made before, whose ids its matching nodes take (carryIds): by content too where
+   * it's a fragment (its part keys), not only its scene.
+   */
+  earlier?: Scene | Fragment;
   /** Whether `earlier` was made from the same source bytes (their SHA-256s equal): carryIds' `sameSource`. */
   sameSource?: boolean;
   /** With no `earlier`: the import's anchors in its text, its numbers carried from them (carryAnchors). */
@@ -247,14 +250,15 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
     for (const d of healed.diagnostics) scene.diagnostics.push(d);
   }
   detectEdges(scene, p);
-  const carried = o.earlier ? carryIds(scene, o.earlier, o.sameSource === true)
-    : o.anchors?.length && o.operation !== undefined ? carryAnchors(scene, o.operation, o.anchors) : undefined;
+  // (Stored first: the matcher reads the parts' geometry keys. The store's parts are copies, their ids the scene's.)
   const partKeys: string[] = [];
   for (let i = 0; i < scene.parts.length; i++) {
     const { part, key } = await o.store.put(scene.parts[i]!);
     scene.parts[i] = part;
     partKeys.push(key);
   }
+  const carried = o.earlier ? carryIds(scene, o.earlier, o.sameSource === true, partKeys)
+    : o.anchors?.length && o.operation !== undefined ? carryAnchors(scene, o.operation, o.anchors) : undefined;
   return { scene, partKeys, unhealed, ...(carried ? { ledger: carried.ledger } : {}) };
 }
 
@@ -426,7 +430,7 @@ export async function prepareImports(tree: Optree, fragments: Fragments,
       continue;
     }
     try {
-      const earlier = fragments.latest(op.id)?.scene, sha = k.params.source.sha256;
+      const earlier = fragments.latest(op.id), sha = k.params.source.sha256;
       const mine = anchors.get(op.id);
       const f = await importFragment(input, k.params, { ...o, ...(earlier
         ? { earlier, sameSource: fragments.latestSource(op.id) === sha }

@@ -144,6 +144,12 @@ export interface Component {
   sources: SourceId[];
   /** Its metadata (STEP: part number, life-cycle stage, ...). */
   properties: Properties;
+  /**
+   * An id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written;
+   * absent where it has none. What matching a revision's nodes to an earlier one's pairs first after the same bytes;
+   * exporters don't write it.
+   */
+  persistentId?: string;
   /** Geometry of this component itself, each with its placement in the component's coordinates. */
   parts: PartRef[];
   /** Sub-components. */
@@ -171,6 +177,17 @@ export interface Occurrence {
   sources: SourceId[];
   /** Its metadata. */
   properties: Properties;
+  /**
+   * An id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written;
+   * absent where it has none. What matching a revision's nodes to an earlier one's pairs first after the same bytes;
+   * exporters don't write it.
+   */
+  persistentId?: string;
+  /**
+   * The file's own id for this use (STEP: its NEXT_ASSEMBLY_USAGE_OCCURRENCE's `id`), as written; absent where it
+   * has none. Not promised to stay across revisions; exporters don't write it.
+   */
+  occurrenceId?: string;
 }
 
 /** A part reference: one placement of a part in a component, or at the top (`Scene.rootParts`). */
@@ -194,6 +211,17 @@ export interface PartRef {
   sources?: SourceId[];
   /** The placement's metadata. */
   properties?: Properties;
+  /**
+   * An id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written;
+   * absent where it has none. What matching a revision's nodes to an earlier one's pairs first after the same bytes;
+   * exporters don't write it.
+   */
+  persistentId?: string;
+  /**
+   * The file's own id for this use (STEP: its NEXT_ASSEMBLY_USAGE_OCCURRENCE's `id`), as written; absent where it
+   * has none. Not promised to stay across revisions; exporters don't write it.
+   */
+  occurrenceId?: string;
   /** The leaf product it places (STEP: its product definition), where the source has one: what its component held. */
   product?: Product;
 }
@@ -234,6 +262,12 @@ export interface Part {
   sources: SourceId[];
   /** Its metadata. */
   properties: Properties;
+  /**
+   * An id the file means to keep across its revisions (3MF's production UUID, our own files' node id), as written;
+   * absent where it has none. What matching a revision's nodes to an earlier one's pairs first after the same bytes;
+   * exporters don't write it.
+   */
+  persistentId?: string;
   /**
    * A point near the part's geometry, in its own coordinates: tessellators subtract it before converting to Float32.
    */

@@ -348,6 +348,7 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
   assert.equal(box.material, 0);
   assert.deepEqual(box.faceMaterials, [{ face: 2, material: 1 }, { face: 3, material: 2 }]);
   assert.deepEqual(box.properties, { type: 'model', partNumber: 'B-1', uuid: 'u-3' });
+  assert.deepEqual([box.persistentId, r.scene.parts[1]!.persistentId], ['u-3', undefined]);
   assert.equal(box.closed, true);
   assert.equal(r.scene.parts[1]!.closed, undefined);
   // (Mesh objects' items root parts; the title in the scene's metadata.)
@@ -365,6 +366,26 @@ test('colours: faces by colour wherever their triangles are, per-triangle proper
   const want = t.map((x, i) => ({ pts: x.flatMap((k) => v[k]!), colour: colourOf(i) }));
   assert.deepEqual(canonical(drawn(r.scene).filter((d) => d.colour !== 'none')), canonical(want));
 });
+
+test('production UUIDs: each object\'s, component\'s and item\'s the node\'s persistentId, its properties as they were',
+  () => {
+    const [v, t] = SHARED_CUBE;
+    const r = import3mf(pack({ '3D/3dmodel.model': model(`<resources>${mesh(1, 'name="cube" p:UUID="u-1"', v, t)}`
+      + '<object id="2" name="pair"><components><component objectid="1" p:UUID="u-3"/>'
+      + '<component objectid="1" p:UUID="u-8" transform="1 0 0 0 1 0 0 0 1 2 0 0"/></components></object>'
+      + '<object id="3" name="top" p:UUID="u-2"><components><component objectid="2" p:UUID="u-5"/>'
+      + '<component objectid="2" p:UUID="u-6" transform="1 0 0 0 1 0 0 0 1 0 0 3"/></components></object>'
+      + '</resources><build><item objectid="3" p:UUID="u-4"/>'
+      + '<item objectid="1" p:UUID="u-7" transform="1 0 0 0 1 0 0 0 1 9 0 0"/></build>') }));
+    const { scene } = r;
+    assert.deepEqual(scene.parts.map((p) => p.persistentId), ['u-1']);
+    assert.deepEqual(scene.components.map((c) => [c.name, c.persistentId]), [['top', 'u-2'], ['pair', undefined]]);
+    assert.deepEqual(scene.components[0]!.children.map((o) => o.persistentId), ['u-5', 'u-6']);
+    assert.deepEqual(scene.components[1]!.parts.map((p) => p.persistentId), ['u-3', 'u-8']);
+    assert.deepEqual([scene.roots.map((o) => o.persistentId), scene.rootParts!.map((p) => p.persistentId)],
+      [['u-4'], ['u-7']]);
+    assert.equal(scene.components[0]!.properties.uuid, 'u-2');
+  });
 
 test('structure: a components object used twice, nested; the build of one item is the root; units', () => {
   const [v, t] = SHARED_CUBE;

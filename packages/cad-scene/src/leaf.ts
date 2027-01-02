@@ -37,6 +37,11 @@ function placed(occ: Occurrence, c: Component): PartRef {
   // (The occurrence's placement, so its id; the leaf's own reference's, shared by every occurrence, isn't.)
   if (occ.id !== undefined) ref.id = occ.id;
   else delete ref.id;
+  // (Its file's ids for the placement, the same: the occurrence's.)
+  for (const k of ['persistentId', 'occurrenceId'] as const) {
+    if (occ[k] !== undefined) ref[k] = occ[k];
+    else delete ref[k];
+  }
   return ref;
 }
 

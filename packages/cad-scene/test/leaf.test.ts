@@ -85,6 +85,21 @@ test('leafParts: leaf products placed as part references, the drawing unchanged'
     { path: [0], ref: 1 }, { path: [0, 0], ref: 1 }, { path: [], ref: 0 }, { path: [0, 0], ref: 0 }]);
 });
 
+test('leafParts: a part reference takes its occurrence\'s file ids (persistentId, occurrenceId), never the leaf\'s '
+  + 'own reference\'s', () => {
+  const s = scene();
+  const kids = s.components[0]!.children;
+  kids[0]!.persistentId = 'P1';
+  kids[0]!.occurrenceId = 'NAUO1';
+  // The leaf's own reference has both; the second occurrence neither.
+  s.components[2]!.parts[0]!.persistentId = 'own';
+  s.components[2]!.parts[0]!.occurrenceId = 'own-o';
+  leafParts(s);
+  const [a, b] = s.components[0]!.parts;
+  assert.deepEqual([a!.persistentId, a!.occurrenceId], ['P1', 'NAUO1']);
+  assert.deepEqual(['persistentId' in b!, 'occurrenceId' in b!], [false, false]);
+});
+
 test('leafParts: a scene without leaves unchanged; a second pass changes nothing', () => {
   const s = scene();
   leafParts(s);

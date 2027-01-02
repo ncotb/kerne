@@ -12,6 +12,7 @@
 //   colours: basematerials (with alpha) and colorgroup, sRGB; other property groups (textures, composites,
 //     multiproperties) are noted, and what uses them has no colour of its own.
 //   properties: an object's or item's type, part number, Production UUID and metadata (by name as written).
+//   persistentId: an object's, component's or item's Production UUID, the id the file keeps across revisions.
 //   our files with extras: the scene they were written from, as far as 3MF holds it (ours.ts).
 
 import { authorOf, boundScene, coded, dropEmptyAssemblies, dropSourceDegenerate, giveMeshIds, giveSceneIds, leafParts,
@@ -115,6 +116,8 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   if (!root) return fail('import.noModel', { path: rootPath });
 
   const sourceOf = (f: ModelFile, id: number): SourceId => ({ format: f === root ? '3mf' : `3mf:/${f.path}`, id });
+  // A production UUID as the id the file keeps across revisions (beside the properties' `uuid`, which people see).
+  const pid = (uuid: string | undefined) => (uuid ? { persistentId: uuid } : {});
   const propertiesOf = (o: { type?: string; partnumber?: string; uuid?: string; metadata: Record<string, string> }):
     Properties => ({ ...(o.type !== undefined ? { type: o.type } : {}),
       ...(o.partnumber !== undefined ? { partNumber: o.partnumber } : {}), ...(o.uuid ? { uuid: o.uuid } : {}),
@@ -162,7 +165,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       const face = o.mesh!.mesh.faces[k]!.source;
       return m !== undefined && m !== own && face !== null ? [{ face, material: m }] : [];
     });
-    const p: Part = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o),
+    const p: Part = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o), ...pid(o.uuid),
       origin: o.mesh ? [...o.mesh.mesh.origin] : [0, 0, 0],
       ...(o.mesh ? { meshesFromFile: [Object.assign(o.mesh.mesh, { provenance: 'file' as const })] } : {}),
       ...(own !== undefined ? { material: own } : {}), ...(faceMaterials.length ? { faceMaterials } : {}),
@@ -209,7 +212,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
     if (done !== undefined) return done;
     building.add(o);
     const comp: Component = { name: o.name ?? `object ${o.id}`, sources: [src], properties: propertiesOf(o),
-      parts: [], children: [] };
+      ...pid(o.uuid), parts: [], children: [] };
     const index = scene.components.push(comp) - 1;
     components.set(o, index);
     for (const c of o.components!) {
@@ -218,7 +221,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       if (t.object.components) {
         const child = component(t.file, t.object);
         if (child !== undefined) comp.children.push(occurrence(child, t, c.transform, f.unit, c.uuid));
-      } else comp.parts.push({ part: part(t.file, t.object), transform: inMm(c.transform, f.unit) });
+      } else comp.parts.push({ part: part(t.file, t.object), transform: inMm(c.transform, f.unit), ...pid(c.uuid) });
     }
     building.delete(o);
     return index;
@@ -226,7 +229,8 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
   const occurrence = (child: number, t: { file: ModelFile; object: ObjectDef }, m: Mat4, ur: number,
     uuid: string | undefined, item?: ItemDef): Occurrence => ({ component: child,
     transform: inMm(m, ur), ...(t.object.name ? { name: t.object.name } : {}),
-    sources: [sourceOf(t.file, t.object.id)], properties: item ? propertiesOf(item) : uuid ? { uuid } : {} });
+    sources: [sourceOf(t.file, t.object.id)], properties: item ? propertiesOf(item) : uuid ? { uuid } : {},
+    ...pid(uuid) });
 
   // The file's metadata (its root model's, by name as written; not our kerne: entries, read below); `author` the
   // Designer's, if not a placeholder (authorOf).
@@ -269,7 +273,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
         const k = component(t.file, t.object);
         if (k !== undefined) scene.roots.push(occurrence(k, t, m, root.unit, c.uuid));
       } else (scene.rootParts ??= []).push({ part: part(t.file, t.object), transform: inMm(m, root.unit),
-        ...(c.uuid ? { properties: { uuid: c.uuid } } : {}) });
+        ...(c.uuid ? { properties: { uuid: c.uuid } } : {}), ...pid(c.uuid) });
     }
   } else if (items.length) {
     for (const { item, file, object } of items) {
@@ -280,7 +284,7 @@ function read(input: Uint8Array, opts: ThreeMfImportOptions): ThreeMfImport {
       } else {
         const properties = propertiesOf(item);
         (scene.rootParts ??= []).push({ part: part(file, object), transform: inMm(item.transform, root.unit),
-          ...(Object.keys(properties).length ? { properties } : {}) });
+          ...(Object.keys(properties).length ? { properties } : {}), ...pid(item.uuid) });
       }
     }
   } else warn('import.buildEmpty', {});
