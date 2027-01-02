@@ -32,14 +32,18 @@ export type SceneOp =
   | { type: 'instantiate'; of: string; under: string; at: PlacementChoice; name: string }
   | { type: 'move'; node: string; at: PlacementChoice }
   | { type: 'reparent'; node: string; under: string; at: PlacementChoice }
+  /** A placement pointed at another definition (`to`). */
+  | { type: 'retarget'; node: string; to: string }
+  /** An empty component, placed nowhere. */
+  | { type: 'component'; name: string }
   /** A part's copy mirrored in the plane across an axis, or scaled along each; `to`: the part references switched. */
   | { type: 'stretch'; part: string; mirror?: 'x' | 'y' | 'z'; scale?: [number, number, number]; to: string[] };
 
 /**
- * The line an action makes (its operation's id `a`: an insert numbers it), or where it is no operation (`at`: the
+ * The line an action makes (its operation's id `id`: an insert numbers it), or where it is no operation (`at`: the
  * value at fault, as the reader names it: `node`, `of`, `under`, `t`, `r`, `name`, `scale`, `to`).
  */
-export function opLine(op: SceneOp): { line: string } | { at: string } {
+export function opLine(op: SceneOp, id = 'a'): { line: string } | { at: string } {
   const fault = { at: '' };
   const ref = (text: string, at: string): Ref => {
     const r = refOf(text.trim());
@@ -64,6 +68,10 @@ export function opLine(op: SceneOp): { line: string } | { at: string } {
   } else if (op.type === 'move') params = { node: ref(op.node, 'node'), placement: placed(op.at) };
   else if (op.type === 'reparent') {
     params = { node: ref(op.node, 'node'), under: under(op.under), placement: placed(op.at) };
+  } else if (op.type === 'retarget') params = { node: ref(op.node, 'node'), to: ref(op.to, 'to') };
+  else if (op.type === 'component') {
+    if (!op.name.trim()) fault.at ||= 'name';
+    params = { name: op.name.trim() };
   } else {
     const s = op.scale;
     if (!op.mirror && !(s && s.every((x) => Number.isFinite(x) && x !== 0))) fault.at ||= 'scale';
@@ -73,11 +81,26 @@ export function opLine(op: SceneOp): { line: string } | { at: string } {
     params = { part: ref(op.part, 'part'), stretch, to: op.to.map((t) => ref(t, 'to')) };
   }
   if (fault.at) return fault;
-  const made = encode('a', op.type, params as never);
+  const made = encode(id, op.type, params as never);
   // (Read back as a loaded file's line is: what the reader refuses is refused here, by its own rules.)
   const read = decode(made);
   if (isProblem(read, 'optree.badOperation')) return { at: read.data.at };
   if (!read || isProblem(read)) return { at: 'values' };
-  return { line: printStatement({ suppressed: false, type: op.type, args: [word('a'), ...made.args],
+  return { line: printStatement({ suppressed: false, type: op.type, args: [word(id), ...made.args],
     named: made.named }, KEY_ORDER[op.type]) };
+}
+
+/**
+ * The text a new sub-assembly's insert takes: a group named as it is, holding an empty component and its placement
+ * under `under` (empty: the root). The ids are the text's own, the second line naming the first's component: an
+ * insert numbers them, keeping that. Or where it is none, as opLine says.
+ */
+export function subAssemblyText(name: string, under: string, at: PlacementChoice): { text: string } | { at: string } {
+  const made = opLine({ type: 'component', name }, 'a');
+  if ('at' in made) return made;
+  const placed = opLine({ type: 'instantiate', of: 'a.1', under, at, name: '' }, 'b');
+  if ('at' in placed) return placed;
+  const group = printStatement({ suppressed: false, type: 'group', args: [word('g'), { kind: 'string',
+    text: name.trim() }], named: [] }, []);
+  return { text: `${group}\n  ${made.line}\n  ${placed.line}\nend` };
 }

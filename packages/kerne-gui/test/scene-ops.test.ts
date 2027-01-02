@@ -1,7 +1,7 @@
 // The scene tree's actions as lines: expectations written from kerne-optree's README's table of lines.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NO_PLACEMENT, opLine, placementChoice, type SceneOp } from '../src/scene-ops.ts';
+import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, type SceneOp } from '../src/scene-ops.ts';
 
 const line = (op: SceneOp): string => {
   const r = opLine(op);
@@ -26,6 +26,9 @@ test('each action\'s line', () => {
     'reparent a a1.7 under=a3.1 t=(1 -2.5 3) r=(0 1 0 90)');
   assert.equal(line({ type: 'reparent', node: 'a1.7', under: ' ', at: NO_PLACEMENT }), 'reparent a a1.7');
   assert.equal(line({ type: 'stretch', part: 'a1.9', mirror: 'y', to: [] }), 'stretch a a1.9 mirror=y');
+  assert.equal(line({ type: 'retarget', node: 'a1.7', to: ' a4.1 ' }), 'retarget a a1.7 a4.1');
+  assert.equal(line({ type: 'component', name: ' Left "arm" ' }), 'component a "Left \\"arm\\""');
+  assert.deepEqual(opLine({ type: 'remove', node: 'a1.60' }, 'c7'), { line: 'remove c7 a1.60' });
   assert.equal(line({ type: 'stretch', part: 'a1.9', scale: [2, 2, 2], to: ['a1.11', 'a1.12'] }),
     'stretch a a1.9 scale=2 to=(a1.11 a1.12)');
   assert.equal(line({ type: 'stretch', part: 'a1.9', scale: [1, 2, 0.5], to: [] }), 'stretch a a1.9 scale=(1 2 0.5)');
@@ -48,6 +51,19 @@ test('what is no operation names the value at fault', () => {
   assert.deepEqual(at({ type: 'stretch', part: 'a1.9', scale: [1, NaN, 1], to: [] }), { at: 'scale' });
   assert.deepEqual(at({ type: 'stretch', part: 'a1.9', mirror: 'x', to: ['a1.2', 'no'] }), { at: 'to' });
   assert.deepEqual(at({ type: 'stretch', part: '9', mirror: 'x', to: [] }), { at: 'part' });
+  assert.deepEqual(at({ type: 'retarget', node: 'a1.7', to: '' }), { at: 'to' });
+  assert.deepEqual(at({ type: 'retarget', node: '?', to: 'a4.1' }), { at: 'node' });
+  assert.deepEqual(at({ type: 'component', name: ' ' }), { at: 'name' });
+});
+
+test('a new sub-assembly: a group of a component and its placement', () => {
+  assert.deepEqual(subAssemblyText(' Arm ', 'a1.3', P),
+    { text: 'group g "Arm"\n  component a "Arm"\n  instantiate b a.1 under=a1.3 t=(1 -2.5 3)\nend' });
+  assert.deepEqual(subAssemblyText('Arm', '', NO_PLACEMENT),
+    { text: 'group g "Arm"\n  component a "Arm"\n  instantiate b a.1\nend' });
+  assert.deepEqual(subAssemblyText('', '', NO_PLACEMENT), { at: 'name' });
+  assert.deepEqual(subAssemblyText('Arm', 'x', NO_PLACEMENT), { at: 'under' });
+  assert.deepEqual(subAssemblyText('Arm', '', { ...P, z: NaN }), { at: 't' });
 });
 
 test('a matrix as a dialog\'s numbers', () => {

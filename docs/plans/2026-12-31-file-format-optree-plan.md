@@ -255,7 +255,9 @@ Save writes in place of the files a scene was loaded from, where the browser gav
 
 **Step 9, built so far** (under `?pipeline=1`): a placement's node in the scene tree has an Operations group in its menu, each action an operation put in at the rollback bar (`scene-ops.ts` makes its line by kerne-optree's encoder and checks it by its reader; the dialogs in `scene-op-dialog.ts`): Rename..., Remove, Instantiate... (its definition placed again: a name, the component it goes under, a placement's numbers starting from its own), Move... and Reparent... (numbers), Stretch... (a part: a mirror or a scale along each axis, the placement switched to the copy or not). A Definitions section under the scene tree lists the definitions placed nowhere (`definitions.ts`: the components no occurrence places and the parts no part reference places), shown only where there are any, each with Instantiate..., Rename... and Remove on a click. A node's names for these come from the run (`NodeModel.operationNames`: its placement's, its definition's, and the definition's of the assembly above it).
 
-**Step 9, not yet:** the component to go under chosen in the tree, here and in Import's dialog; Retarget; the actions on several selected nodes; New sub-assembly here (`component` with its `instantiate` in a group).
+Retarget... takes the definition's name as text; New Sub-assembly... inserts a group holding a `component` and its `instantiate` (`subAssemblyText`), inside the assembly it was asked on or beside a part.
+
+**Step 9, not yet:** the component to go under, and a retarget's definition, chosen in the tree (typed as names today), here and in Import's dialog; the actions on several selected nodes; a new sub-assembly in an empty scene.
 
 **Order:** the messages moved out of Node's module (kerne-pipeline); the local server as a class tested in Node with a pipeline of its own; the two workers and the switch; the stream and the client's new events; stable names in the node model; the File actions; links and drops. kerne-cli's serve learns `load`, `save`, `new` and `edit` in step 6, which the viewer under a server waits for.
 

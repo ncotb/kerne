@@ -48,7 +48,7 @@ import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type Impo
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askPlacement, askStretch } from './scene-op-dialog.ts';
-import { NO_PLACEMENT, opLine, placementChoice, type SceneOp } from './scene-ops.ts';
+import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, type SceneOp } from './scene-ops.ts';
 import { unplacedDefinitions } from './definitions.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
@@ -2330,6 +2330,19 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       { key: 'opReparent', label: 'Reparent...', action: () => void askPlacement({ key: 'opReparent',
         title: `Reparent ${n.name}`, start: placementChoice(matrix), under: names.under ?? '' }).then((a) => {
         if (a) make({ type: 'reparent', node, under: a.under, at: a.at });
+      }) },
+      { key: 'opRetarget', label: 'Retarget...', action: () => void askedText('opRetarget', `Retarget ${n.name}`,
+        'Definition (as a1.3)', of ?? '').then((to) => {
+        if (to && to !== of) make({ type: 'retarget', node, to });
+      }) },
+      // (Inside an assembly; beside a part. Its dialog's Under says where, and takes another.)
+      { key: 'opSubAssembly', label: 'New Sub-assembly...', action: () => void askPlacement({ key: 'opSubAssembly',
+        title: 'New sub-assembly', start: NO_PLACEMENT, under: (n.kind === 'assembly' ? of : names.under) ?? '',
+        name: 'Sub-assembly' }).then((a) => {
+        if (!a) return;
+        const r = subAssemblyText(a.name, a.under, a.at);
+        if ('at' in r) say(`not an operation as given: ${r.at}`, true);
+        else editTree([{ op: 'insert', text: r.text }]);
       }) },
       { key: 'opStretch', label: 'Stretch...', disabled: n.kind !== 'part' || !of,
         action: () => void askStretch(`Stretch ${n.name}`).then((a) => {
