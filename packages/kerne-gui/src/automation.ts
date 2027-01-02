@@ -623,6 +623,32 @@ async function openRecordedModel(ui: Ui, want: RecordedModel): Promise<boolean> 
   }
 }
 
+/**
+ * A local file a recording's edit or scene read, asked for in a dialog that names it (the page's replay): what's
+ * picked is hashed, and a file with another hash isn't taken, an error dialog saying both hashes; that, or
+ * Cancel, stops the replay.
+ */
+async function askRecordedFile(want: RecordedModel): Promise<File | undefined> {
+  const recorded: [string, string][] = [['Name', want.name], ['Size', bytesText(want.size)],
+    ['SHA-256', want.sha256 ?? 'not recorded']];
+  for (;;) {
+    const r = await showDialog({ key: 'openRecordedFile', title: 'Choose a recorded file',
+      body: ['The recording reads a file from this device here. Choose it to go on replaying:', recorded],
+      buttons: [{ label: 'Choose file...', value: 'file', primary: true }, { label: 'Cancel', value: 'cancel' }] });
+    if (r.button !== 'file') return undefined;
+    const files = await pickFiles();
+    const file = files.find((f) => f.name === want.name) ?? files[0];
+    if (!file) continue;
+    const got = hex(await sha256(new Uint8Array(await file.arrayBuffer())));
+    if (!want.sha256 || got === want.sha256) return file;
+    await showDialog({ key: 'notRecordedFile', title: 'Not the recorded file', error: true, buttons: CLOSE, body: [
+      `${file.name} isn't the file the recording read (their SHA-256 hashes differ), so it wasn't taken and the `
+      + 'replay stops.', 'The recording\'s file:', recorded, 'The file chosen:',
+      [['Name', file.name], ['Size', bytesText(file.size)], ['SHA-256', got]]] });
+    return undefined;
+  }
+}
+
 /** The controls' Recording folder: record (a switch), download the recording, replay one (opening its model). */
 function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void {
   const folder = ui.gui.addFolder('Recording');
@@ -659,10 +685,10 @@ function addRecordingControls(ui: Ui, api: CadViewer, recorder: Recorder): void 
     stop.enable();
     stop.object.stop = () => stopping.abort();
     try {
-      const r = await api.replay(rec, { openModel: (m) => openRecordedModel(ui, m), realtime: true,
-        signal: stopping.signal });
+      const r = await api.replay(rec, { openModel: (m) => openRecordedModel(ui, m), askFile: askRecordedFile,
+        realtime: true, signal: stopping.signal });
       if (r.aborted?.kind === 'stopped') return ui.say(replayed(r));
-      if (r.aborted) return ui.say('replay stopped: the recorded model wasn\'t opened', true);
+      if (r.aborted) return ui.say('replay stopped: a recorded file wasn\'t opened', true);
       const n = r.divergences.length;
       ui.say(`${replayed(r)}; ${n ? `${n} divergence${n === 1 ? '' : 's'}` : 'as recorded'}`, n > 0);
       if (n) void ui.notice('replayDivergences', `Replay: ${n} divergence${n === 1 ? '' : 's'}`,

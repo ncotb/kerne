@@ -378,6 +378,12 @@ export interface ReplayOptions {
   openModel?: (model: RecordedModel, at: string) => Promise<boolean>;
   /** Local files the recording opened, given again (matched by name, size and hash). */
   files?: File[];
+  /**
+   * Gives a local file an edit's imports or a loaded scene read that isn't among `files` (the page's Replay
+   * recording... asks for it in a dialog): the file, which the asker has checked against the recorded hash, or
+   * nothing, which stops the replay, as `aborted`. Asked once for each file.
+   */
+  askFile?: (file: RecordedModel, at: string) => Promise<File | undefined>;
   /** URLs to use instead of the recorded ones (or for local files, by name): `{ "part.stp": "/content/part.stp" }`. */
   urls?: Record<string, string>;
   /**
@@ -402,7 +408,7 @@ export interface ReplayReport {
   applied: number;
   /** Where it didn't go as recorded (replay-report.ts's divergenceText says each). */
   divergences: Divergence[];
-  /** Why the replay stopped early (stopped, or `openModel` declined), if it did. */
+  /** Why the replay stopped early (stopped, or `openModel` or `askFile` declined), if it did. */
   aborted?: ReplayAborted;
   /**
    * In real time: each event's index, when it was due (the recording's gaps, each cut to maxPause, from the last
@@ -458,12 +464,23 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     }
     return found.length ? ui.openFiles(found, undefined, e.subtree) : undefined;
   };
-  /** A recorded local file among those given: by its name, its size where recorded, and its hash. */
+  // The files `askFile` gave, by hash (by name where none was recorded), and whether it gave none for one.
+  const asked = new Map<string, File>();
+  let declined = false;
+  /** A recorded local file among those given, else asked for: by its name, its size where recorded, and its hash. */
   const givenFile = async (f: { name: string; size?: number; sha256?: string }, at: At): Promise<File | undefined> => {
     const candidates = (opts.files ?? []).filter((g) => g.name === f.name && (f.size === undefined ||
       g.size === f.size));
     for (const g of candidates) {
       if (!f.sha256 || hex(await sha256(new Uint8Array(await g.arrayBuffer()))) === f.sha256) return g;
+    }
+    const known = asked.get(f.sha256 ?? f.name);
+    if (known) return known;
+    if (opts.askFile) {
+      const got = await opts.askFile({ ...f }, `event ${at.event} (${at.type}, ${at.t} ms)`);
+      if (got) asked.set(f.sha256 ?? f.name, got);
+      else declined = true;
+      return got;
     }
     divergences.push({ kind: 'fileNotGiven', at, name: f.name, size: f.size ?? 0 });
     return undefined;
@@ -490,6 +507,8 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
   const timed = () => (opts.realtime ? { timing } : {});
   const stopped = (): ReplayReport => ({ events: rec.events.length, steps, applied, divergences,
     aborted: { kind: 'stopped' }, ...timed() });
+  const notOpened = (at: At): ReplayReport => ({ events: rec.events.length, steps, applied, divergences,
+    aborted: { kind: 'notOpened', at }, ...timed() });
   const sleep = (ms: number) => new Promise<void>((done) => {
     const t = setTimeout(done, ms);
     signal?.addEventListener('abort', () => { clearTimeout(t); done(); }, { once: true });
@@ -529,8 +548,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
     if (e.type === 'load') {
       if (!opts.openModel) await open(e, at);
       else if (!(await opts.openModel(recordedModel(e), `event ${k} (${e.type}, ${e.t} ms)`))) {
-        return { events: rec.events.length, steps, applied, divergences, aborted: { kind: 'notOpened', at },
-          ...timed() };
+        return notOpened(at);
       }
       applied++;
     } else if (e.type === 'control') {
@@ -551,6 +569,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
       applied++;
     } else if (e.type === 'edit') {
       if (await edit(e, at)) applied++;
+      else if (declined) return notOpened(at);
     } else if (e.type === 'ran') {
       // A run ended there: the one here has by now (every row's outcome said), its failures compared.
       const rows = () => ui.optree?.rows() ?? [];
@@ -571,6 +590,7 @@ export async function replay(rec: Recording, viewer: Viewer, ui: Ui, session: Se
           const g = await givenFile(f, at);
           if (g) found.push(g);
         }
+        if (declined) return notOpened(at);
         if (found.length !== (e.files ?? []).length) continue;
         await ui.scenes?.load(found);
       }

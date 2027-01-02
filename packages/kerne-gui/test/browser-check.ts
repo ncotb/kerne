@@ -16758,6 +16758,29 @@ await check('optree recording', async () => {
   })()`)).after as Seen;
   expect(part.triangles === 1 && JSON.stringify(part.rows) === JSON.stringify(rows),
     `the edits replayed alone: ${JSON.stringify(part)}`);
+  // The same with no file given but an asker: each file asked for once, by its recorded name, size and hash, and the
+  // scene as with the files given; an asker that gives none stops the replay at the first import.
+  const asking = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const cut = rec.events.findIndex((e) => e.type === 'scene');
+    const part = { ...rec, events: rec.events.slice(0, cut) };
+    const none = await cadViewer.replay(part, { askFile: async () => undefined });
+    const files = { 'tri.obj': ${objFile}, 'second.glb': await glbFile('second.glb') };
+    const asked = [];
+    const report = await cadViewer.replay(part, { askFile: async (f) => (asked.push(f), files[f.name]) });
+    await settled();
+    return { none: [none.aborted, none.applied], asked, report, now: seen() };
+  })()`)).after as { none: [{ kind: string; at: { type: string } } | undefined, number]; asked: { name: string;
+    size?: number; sha256?: string }[]; report: { divergences: unknown[]; applied: number; steps: number };
+    now: Seen };
+  expect(asking.none[0]?.kind === 'notOpened' && asking.none[0].at.type === 'edit',
+    `an asker that gives no file: ${JSON.stringify(asking.none)}`);
+  expect(JSON.stringify(asking.asked.map((f) => f.name)) === '["tri.obj","second.glb"]' &&
+    asking.asked[0]!.sha256 === sha256 && asking.asked[0]!.size === bytes.length,
+  `the files asked for: ${JSON.stringify(asking.asked)}`);
+  expect(asking.report.divergences.length === 0 && asking.report.applied === asking.report.steps &&
+    asking.now.triangles === 1 && JSON.stringify(asking.now.rows) === JSON.stringify(rows),
+  `the edits replayed with their files asked for: ${JSON.stringify([asking.report, asking.now])}`);
   // The same with the first import's file from a URL that has other bytes: its import fails where the recording's
   // ran, and the replay says so at that run.
   const other = (await page('?pipeline=1&check', `(async () => { ${ALONE}
