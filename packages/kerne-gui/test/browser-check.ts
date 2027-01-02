@@ -16746,6 +16746,18 @@ await check('optree recording', async () => {
     again.report.steps >= 7, `the replay: ${JSON.stringify(again.report)}`);
   expect(again.now.triangles === 1 && JSON.stringify(again.now.rows) === JSON.stringify(rows) &&
     again.now.name === 'First', `replayed: ${JSON.stringify(again.now)}`);
+  // The recording up to its new scene, replayed alone: the scene is the edits' own making (the whole recording ends
+  // with a saved scene loaded, which needs no import's file), so its import ran on the file the replay gave.
+  const part = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const rec = ${JSON.stringify(r.rec)};
+    const cut = rec.events.findIndex((e) => e.type === 'scene');
+    await cadViewer.replay({ ...rec, events: rec.events.slice(0, cut) },
+      { files: [${objFile}, await glbFile('second.glb')] });
+    await settled();
+    return seen();
+  })()`)).after as Seen;
+  expect(part.triangles === 1 && JSON.stringify(part.rows) === JSON.stringify(rows),
+    `the edits replayed alone: ${JSON.stringify(part)}`);
   // (Without the first import's file: said, by its name, and that step not made.)
   expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'tri.obj') &&
     again.shortApplied === again.report.steps - 1, `a file not given: ${JSON.stringify([again.short,
