@@ -4,7 +4,7 @@ import { analysisFor, BrepBuilder, PROVENANCE } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
 import { curveOffSurface, type Grids, GROWTH } from '../src/fix/tolerance.ts';
-import { cylinderSide, line2, planeArc, rationalArc } from './models.ts';
+import { cylinderSide, line2, planeArc, rationalArc, sphereOverPole } from './models.ts';
 import { hasCode } from '@ncotb/cad-scene';
 import { dataOf } from './util.ts';
 
@@ -112,6 +112,30 @@ test('edgeTolerance: a bare coedge\'s need, the curve\'s largest distance from t
     const r = await healPart(d, {}, module);
     assert.ok(Math.abs(r.model.edge.tolerance[0]! - GROWTH * h) < 0.01 * h);
   });
+
+test('edgeTolerance: a bare use on a closed-form surface, within its tolerance, measured by inversion alone (the '
+  + 'grid bound not asked)', async () => {
+  // The sphere's meridian over its pole stays bare (its projection three pieces). Counted on Geometry's prototype,
+  // as healPart makes its own: curveDerivBound is asked only by the grid bound (tolerance.ts' gridBound), on the
+  // sphere's grid (a plane gets none).
+  const d = sphereOverPole().finish(), P = Geometry.prototype, n = { bound: 0, invert: 0 };
+  const { curveDerivBound, invertSurface } = P;
+  let r: Awaited<ReturnType<typeof healPart>>;
+  P.curveDerivBound = function (this: Geometry, ...a: Parameters<typeof curveDerivBound>) {
+    n.bound++; return curveDerivBound.apply(this, a);
+  };
+  P.invertSurface = function (this: Geometry, ...a: Parameters<typeof invertSurface>) {
+    n.invert++; return invertSurface.apply(this, a);
+  };
+  try {
+    r = await healPart(d, {}, module);
+  } finally {
+    Object.assign(P, { curveDerivBound, invertSurface });
+  }
+  assert.equal(r.model.coedge.pcurve[0], -1, 'the meridian left bare');
+  assert.ok(n.invert > 0, 'measured by inversion');
+  assert.equal(n.bound, 0);
+});
 
 /** A flat bounded patch z = 0 over [0, 128] x [0, 128] (a bilinear B-spline: curveOffSurface's grid on it, held to
  * 257 points a side, is 0.5 apart) and a line on it along x at y = 0.25, between the grid's rows 0 and 1. */
@@ -225,4 +249,38 @@ test('curveOffSurface: a surface\'s grid kept across calls, the cells of the sur
     curveOffSurface(g, 0, [0, 4], s, t, grids);
     assert.equal([...grids.values()].filter((x) => x?.cells).length, 1, 'one surface\'s cells at most, ever');
   }
+});
+
+/** A sphere of radius 10 about the origin (row 0; bounded, so curveOffSurface builds it a grid) and circles about z at
+ * z = 0 of radius 10 (on it, curve row 0) and 10.5 (0.5 off it, row 1). */
+function sphereAndCircles() {
+  const b = new BrepBuilder({ uncertainty: 1e-6 });
+  const at = { origin: [0, 0, 0] as [number, number, number], axis: [0, 0, 1] as [number, number, number],
+    xDir: [1, 0, 0] as [number, number, number] };
+  b.addSurface({ kind: 'sphere', position: at, radius: 10 });
+  for (const radius of [10, 10.5]) {
+    b.addItem({ kind: 'curve', ref: b.addCurve({ kind: 'circle', position: at, radius }) });
+  }
+  return b.finish();
+}
+
+test('curveOffSurface, invertFirst: a curve on a closed-form surface measured by inversion alone, no grid built; '
+  + 'one past tol the grid still asked, the value as without invertFirst', () => {
+  const d = sphereAndCircles();
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  let calls = 0;
+  const invert = g.invertSurface.bind(g);
+  g.invertSurface = (...a: Parameters<typeof g.invertSurface>) => (calls++, invert(...a));
+  const on: Grids = new Map(), x = curveOffSurface(g, 0, [0, 2 * Math.PI], 0, 0.1, on, undefined, true);
+  assert.ok(x < 1e-9, `on the sphere: ${x}`);
+  assert.equal(calls, 1);
+  assert.equal(on.size, 0, 'no grid');
+  const off: Grids = new Map(), y = curveOffSurface(g, 1, [0, 2 * Math.PI], 0, 0.1, off, undefined, true);
+  assert.ok(Math.abs(y - 0.5) < 1e-9, `0.5 off: ${y}`);
+  assert.ok(off.has(0), 'the grid asked past tol');
+  assert.equal(y, curveOffSurface(g, 1, [0, 2 * Math.PI], 0, 0.1, new Map()));
+  // (Without invertFirst the grid comes first: on the sphere it's built, and its bound within tol returned.)
+  const grid: Grids = new Map();
+  assert.ok(curveOffSurface(g, 0, [0, 2 * Math.PI], 0, 0.1, grid) <= 0.1);
+  assert.ok(grid.has(0));
 });

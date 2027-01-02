@@ -1124,6 +1124,29 @@ export class Geometry {
   }
 
   /**
+   * The face's surface as it closes in fact, without its loops: the periods and pole lines faceInfo gives, read from
+   * the surface alone, so they're there for a face whose loops can't be made (faceInfo's status not ok, its periods
+   * 0), and cheap where faceInfo would make the loops (and their projections) first.
+   */
+  faceClosure(face: number): {
+    /** 'ok', or why the face's surface can't be made. */
+    status: Status;
+    /** The u period (0 where none). */
+    uPeriod: number;
+    /** The v period (0 where none). */
+    vPeriod: number;
+    /** The pole lines and apexes: each along u (isoU) or v, at its parameter. */
+    poles: { isoU: boolean; at: number }[];
+  } {
+    // Not through call(), which keeps outputs only for a return of 0: this one returns the pole count.
+    const o = new Float64Array(2), n = this.fn('face_closure')(this.live(), face, { out: o });
+    if (n < 0) return { status: STATUS[-n]!, uPeriod: 0, vPeriod: 0, poles: [] };
+    const v = this.scratch(), poles: { isoU: boolean; at: number }[] = [];
+    for (let i = 0; i < n; i++) poles.push({ isoU: v[2 * i] === 1, at: v[2 * i + 1]! });
+    return { status: 'ok', uPeriod: o[0]!, vPeriod: o[1]!, poles };
+  }
+
+  /**
    * The face's loops' pieces as classifyOnFace takes them, the face on each one's left: per piece its coedge (a coedge
    * two pieces where its use crosses a closed p-curve's ends), the p-curve's parameters where it starts and ends.
    */

@@ -4,8 +4,8 @@ import { analysisFor, BrepBuilder, type BrepData, brepFromJson, brepSourceOf, br
   writeBrep } from '@ncotb/cad-brep';
 import { Geometry, init } from '@ncotb/cad-geom';
 import { healPart } from '../src/index.ts';
-import { AT_VERTEX, CROSS_PART, FOLD_ANGLE, isLens, LENGTH, LENS_WIDTH, measure, MIN_LENGTH, mergeCoincident, PART,
-  RETRACE, Topo } from '../src/fix/coincident.ts';
+import { AT_VERTEX, CROSS_PART, FOLD_ANGLE, isLens, LENGTH, LENS_WIDTH, lastCrossing, measure, MIN_LENGTH,
+  mergeCoincident, PART, RETRACE, Topo } from '../src/fix/coincident.ts';
 import { box } from '../../cad-brep/test/models.ts';
 import { tolerances } from '../src/measure.ts';
 import { GROWTH } from '../src/fix/tolerance.ts';
@@ -1143,4 +1143,42 @@ test('coincidentEdges: a lens wider than its tolerance, itself past LENS_WIDTH, 
   const r = mergeCoincident(module, slitFace(8, 0.1, 0.01))!;
   assert.ok(r && r.merged.length > 0);
   for (const m of r.merged) assert.ok(m.length < 1, `${m.length}`);
+});
+
+/**
+ * One face on the cylinder of radius 1 about z (u the angle from x, v = z) whose loops the face API can't read (its
+ * third use, C from P to Q, has neither a curve nor a p-curve), but whose surface has its period, 2 pi. A and B both
+ * leave V, at u = 0.1 and v = 0 (the pair lastCrossing reads: their own p-curves, not the loops). A's
+ * p-curve the line v = 0 from V; B's the parabola v = t (0.5 t - 0.4) at u = 0.1 + 0.5 t, written a period on (u
+ * from 0.1 + 2 pi): crossing A at t = 0.8, u = 0.5, once unwrapped. Each use's range its edge's, [0, 1].
+ */
+function crossingOverPeriod(): BrepData {
+  const b = new BrepBuilder({ uncertainty: 1e-6 }), T = 2 * Math.PI;
+  const cyl = b.addSurface({ kind: 'cylinder', position: { origin: [0, 0, 0], axis: [0, 0, 1], xDir: [1, 0, 0] },
+    radius: 1 });
+  const at = (u: number, v: number) => [Math.cos(u), Math.sin(u), v];
+  const V = b.addVertex({ point: at(0.1, 0) }), P = b.addVertex({ point: at(1.1, 0) });
+  const Q = b.addVertex({ point: at(0.6, 0.1) });
+  const E = (to: number, end: number[]) => b.addEdge({ curve: b.addCurve(line(at(0.1, 0), end)), start: V, end: to,
+    sameSense: true, tolerance: 1e-3, range: [0, 1] });
+  const A = E(P, at(1.1, 0)), B = E(Q, at(0.6, 0.1)), C = b.addEdge({ start: P, end: Q, sameSense: true });
+  const pA = b.addCurve({ kind: 'line', point: [0.1, 0], direction: [1, 0], magnitude: 1 });
+  const pB = b.addCurve(quad([[0.1 + T, 0], [0.35 + T, -0.2], [0.6 + T, 0.1]]));
+  const face = b.addFace({ surface: cyl, sameSense: true, loops: [{ kind: 'edge', bound: 'outer', coedges: [
+    { edge: A, orientation: 'forward', pcurve: pA, range: [0, 1] },
+    { edge: B, orientation: 'forward', pcurve: pB, range: [0, 1] }, { edge: C, orientation: 'forward' }] }] });
+  b.addItem({ kind: 'body', ref: b.addBody({ kind: 'sheet', members: [{ ref: b.addShell({ kind: 'open',
+    faces: [{ face, sense: true }] }), sense: true }] }) });
+  return b.finish();
+}
+
+test('lastCrossing: on a face whose loops can\'t be read, its uses unwrapped by the surface\'s own period', () => {
+  const d = crossingOverPeriod();
+  using g = new Geometry(module, new Uint8Array(d.buffer));
+  // (The premise: the face API can't read the loops, and gives no period with them; the surface has its own.)
+  assert.notEqual(g.faceInfo(0).status, 'ok');
+  assert.equal(g.faceClosure(0).uPeriod, 2 * Math.PI);
+  const t = lastCrossing(g, () => [0, 1], d, { f: 0, l: 0, a: 0, b: 1, v: 0 }, [0, 1], [0, 1], 1, 1);
+  // (Found between samples, by their chords: 1/128 apart on B.)
+  assert.ok(t !== undefined && Math.abs(t - 0.8) < 1e-2, `${t}`);
 });

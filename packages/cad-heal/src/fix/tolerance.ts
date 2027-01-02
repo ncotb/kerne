@@ -29,11 +29,52 @@ const GRID = 9, MAX_GRID = 257;
  * points across calls, and the cells of the surface and tolerance asked last (building them is most of the bound's
  * cost; the pass asks face by face, and keeping every surface's would hold a part's worth of them). Past the
  * bound, `fallback` measures where given (the pass's trace), else the curve's samples are inverted onto the surface
- * (a plane's, closed form).
+ * (a plane's, closed form). With `invertFirst` (and no fallback) the samples are inverted first and the grid's
+ * bound asked only where they're past tol: the same result past tol, for a surface whose inversion is cheap.
  */
 export function curveOffSurface(g: Geometry, curve: number, range: [number, number], surface: number, tol: number,
-  grids?: Grids, fallback?: () => number): number {
+  grids?: Grids, fallback?: () => number, invertFirst = false): number {
   const si = g.surfaceInfo(surface);
+  // (With invertFirst, the samples inverted first, the grid asked only where they're past tol: what the caller reads
+  // is whether the result is past tol and then its value, and the grid's bound is returned only within tol, so the
+  // same either way. For a surface whose inversion is cheap, closed form, where the grid is most of the cost.)
+  if (invertFirst && !fallback) {
+    const w = inverted(g, curve, range, surface, si, tol);
+    if (!(w > tol)) return w;
+    const grid = surfaceGrid(g, surface, si, tol, grids);
+    if (grid) {
+      const bound = gridBound(g, curve, range, grid, tol, grids);
+      if (bound <= tol) return bound;
+    }
+    return w;
+  }
+  const grid = surfaceGrid(g, surface, si, tol, grids);
+  if (grid) {
+    const bound = gridBound(g, curve, range, grid, tol, grids);
+    if (bound <= tol) return bound;
+  }
+  if (fallback) return fallback();
+  return inverted(g, curve, range, surface, si, tol);
+}
+
+/** The largest distance from the curve's SAMPLES points over `range` to the surface, each inverted over the surface's
+ * whole domain; NaN where an evaluation or inversion fails. */
+function inverted(g: Geometry, curve: number, range: [number, number], surface: number,
+  si: ReturnType<Geometry['surfaceInfo']>, tol: number): number {
+  const ts = spaced(range[0], range[1], SAMPLES);
+  const C = g.evalCurve(curve, ts, 0);
+  if (C.status !== 'ok' || C.statuses.some((s) => s !== 0)) return NaN;
+  const inv = g.invertSurface(surface, C.values, [si.u[0], si.u[1], si.v[0], si.v[1]], tol);
+  if (inv.status !== 'ok' || inv.statuses.some((s) => s !== 0)) return NaN;
+  let w = 0;
+  for (const x of inv.distance) w = Math.max(w, x);
+  return w;
+}
+
+/** The surface's grid points (kept in `grids` across calls), null where its domain isn't bounded or can't be
+ * evaluated. */
+function surfaceGrid(g: Geometry, surface: number, si: ReturnType<Geometry['surfaceInfo']>, tol: number,
+  grids?: Grids): SurfaceGrid | null {
   let grid = grids?.get(surface);
   if (grid === undefined) {
     let found: Float64Array | null = null;
@@ -66,19 +107,7 @@ export function curveOffSurface(g: Geometry, curve: number, range: [number, numb
     grid = found && { points: found };
     grids?.set(surface, grid);
   }
-  if (grid) {
-    const bound = gridBound(g, curve, range, grid, tol, grids);
-    if (bound <= tol) return bound;
-  }
-  if (fallback) return fallback();
-  const ts = spaced(range[0], range[1], SAMPLES);
-  const C = g.evalCurve(curve, ts, 0);
-  if (C.status !== 'ok' || C.statuses.some((s) => s !== 0)) return NaN;
-  const inv = g.invertSurface(surface, C.values, [si.u[0], si.u[1], si.v[0], si.v[1]], tol);
-  if (inv.status !== 'ok' || inv.statuses.some((s) => s !== 0)) return NaN;
-  let w = 0;
-  for (const x of inv.distance) w = Math.max(w, x);
-  return w;
+  return grid;
 }
 
 /** A surface's grid points (x, y, z each), and, while it's the surface asked last, their indices by cell (cellKey)
