@@ -16594,6 +16594,87 @@ await check('optree definitions and scene operations', async () => {
   return undefined;
 });
 
+// A STEP import heals as its line says: healed by default, the healed model's triangles; one more with healing off
+// beside it adds the model's as written; the saved text's second line says so (written here by hand).
+await check('optree step import heals', async () => {
+  const bytes = fs.readFileSync(step);
+  const line = `import a2 "raw.stp" size=${bytes.length} sha256=${
+    (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex')} t=(500 0 0) heal=off`;
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const stepFile = async (name) => new File([await (await fetch('/content/as1.stp')).blob()], name);
+    await cadViewer.scenes.add([await stepFile('as1.stp')], { heal: true });
+    await settled();
+    const healed = { ...seen(), failed: viewer.model?.parts.failed };
+    await cadViewer.scenes.add([await stepFile('raw.stp')], { heal: false, x: 500 });
+    await settled();
+    const saved = await cadViewer.scenes.save({ name: 'kept', form: 'pair' });
+    const text = new TextDecoder().decode(saved.find((f) => f.name.endsWith('.kops')).bytes);
+    return { healed, both: { ...seen(), failed: viewer.model?.parts.failed }, text };
+  })()`, { healDefault: true })).after as { healed: { triangles: number; rows: string[]; failed: number };
+    both: { triangles: number; rows: string[]; failed: number }; text: string };
+  expect(r.healed.triangles === healedTriangles && r.healed.failed === 0 && r.healed.rows[0] === 'a1:ran',
+    `healed: ${JSON.stringify(r.healed)}, expected ${healedTriangles} triangles`);
+  expect(r.both.triangles === healedTriangles + triangles && r.both.failed === 0 && r.both.rows[1] === 'a2:ran',
+    `with one as written: ${JSON.stringify(r.both)}, expected ${healedTriangles + triangles} triangles`);
+  expect(r.text.split('\n')[2] === line, `the text: ${r.text.split('\n')[2]}, expected ${line}`);
+  return undefined;
+});
+// The pane's menu and keys: Copy and Paste make the import again (its triangles twice); Suppress by the menu; two
+// selected and grouped under the name its dialog takes; a row clicked and Delete pressed takes it away, a group with
+// what it holds.
+await check('optree pane menu and keys', async () => {
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    await cadViewer.scenes.add([await glbFile('as1.glb')]);
+    await settled();
+    const item = (row, key) => cadViewer.optree.menu(row).find((i) => i.key === key);
+    const out = { keys: cadViewer.optree.menu(0).map((i) => i.key) };
+    cadViewer.optree.select(['a1']);
+    item(0, 'copy').action();
+    item(0, 'paste').action();
+    await settled();
+    out.pasted = seen();
+    item(1, 'suppress').action();
+    await settled();
+    out.suppressed = seen();
+    item(1, 'suppress').action();
+    await settled();
+    cadViewer.optree.select(['a1', 'a2']);
+    item(0, 'group').action();
+    await new Promise((res) => setTimeout(res, 400));
+    const d = document.querySelector('dialog[data-key=groupName]');
+    d.querySelector('input').value = 'Pair';
+    d.querySelector('button.primary').click();
+    await settled();
+    out.grouped = { ...seen(), name: cadViewer.optree.rows()[0].text };
+    const row = document.querySelector('.optree-row.group').getBoundingClientRect();
+    for (const t of ['pointerdown', 'pointerup']) {
+      document.elementFromPoint(row.left + 40, row.top + 9).dispatchEvent(new PointerEvent(t, { bubbles: true,
+        clientX: row.left + 40, clientY: row.top + 9, button: 0, pointerId: 1 }));
+    }
+    out.selected = [...cadViewer.optree.selected()];
+    document.getElementById('optree').dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true,
+      cancelable: true }));
+    await settled();
+    out.deleted = seen();
+    return out;
+  })()`)).after as { keys: string[]; pasted: Seen; suppressed: Seen; grouped: Seen & { name: string };
+    selected: string[]; deleted: Seen };
+  for (const k of ['editOperation', 'suppress', 'delete', 'cut', 'copy', 'paste', 'group']) {
+    expect(r.keys.includes(k), `the menu's items: ${r.keys}, expected ${k}`);
+  }
+  const is = (name: 'pasted' | 'suppressed' | 'grouped' | 'deleted', n: number, rows: string[]) =>
+    expect(r[name].triangles === n * triangles && JSON.stringify(r[name].rows) === JSON.stringify(rows),
+      `${name}: ${JSON.stringify(r[name])}, expected ${n * triangles} triangles, ${rows}`);
+  is('pasted', 2, ['a1:ran', 'a2:ran', 'bar:ran']);
+  is('suppressed', 1, ['a1:ran', 'a2:suppressed', 'bar:ran']);
+  is('grouped', 2, ['g3:ran', 'a1:ran', 'a2:ran', 'bar:ran']);
+  expect(r.grouped.name === 'Pair' && JSON.stringify(r.selected) === '["g3"]',
+    `the group: ${JSON.stringify([r.grouped.name, r.selected])}`);
+  is('deleted', 0, ['bar:ran']);
+  return undefined;
+});
+
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);
