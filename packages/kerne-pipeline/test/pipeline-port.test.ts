@@ -154,8 +154,8 @@ test('a stop reaches the worker once, and nothing the work says after it is pass
     assert.deepEqual(await hung, { outcome: 'failed', detail: { error: 'gone', code: 'workerLost' } as Json });
   });
 
-test('the host\'s side imports nothing heavy: the optree\'s text, the session, and open-error.ts, which imports nothing',
-  () => {
+test('the host\'s side imports nothing heavy: the optree\'s text, the session, and open-error.ts, which imports '
+  + 'nothing', () => {
     const from = (file: string) => [...fs.readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8')
       .matchAll(/^(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/gm)].map((m) => m[1]).sort();
     assert.deepEqual(from('pipeline-port.ts'), ['./open-error.ts', '@ncotb/kerne-optree/text', '@ncotb/kerne-session']);
