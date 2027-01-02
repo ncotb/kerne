@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BINARY_EXTENSION, PACKED_EXTENSION, TEXT_EXTENSION } from '@ncotb/kerne-file';
-import { baseName, BINARY, PACKED, savedNames, TEXT, treeFiles } from '../src/tree-files.ts';
+import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from '../src/tree-files.ts';
 
 const f = (name: string) => ({ name });
 
@@ -28,4 +28,21 @@ test('tree files: a Save\'s names by form; a name without our extension', () => 
   assert.deepEqual(savedNames('arm', 'pair'), ['arm.kops', 'arm.kscn']);
   assert.deepEqual(['arm.kzip', 'arm.kops', 'arm.kscn', 'arm.v2.kzip', 'arm.stp', 'arm', '.kzip'].map(baseName),
     ['arm', 'arm', 'arm', 'arm.v2', 'arm.stp', 'arm', '']);
+});
+
+test('tree files: a session\'s file as a Save names it again, and the page\'s title', () => {
+  assert.deepEqual(fileOf({ name: 'arm', form: 'pair' }), { name: 'arm', form: 'pair' });
+  assert.deepEqual(fileOf({ name: 'arm', form: 'packed' }), { name: 'arm', form: 'packed' });
+  assert.deepEqual(fileOf({ name: 'arm.kzip', key: 'file:1' }), { name: 'arm', form: 'packed' });
+  assert.deepEqual(fileOf({ text: { name: 'arm.kops', key: 'file:2' }, binary: { name: 'b.kscn', key: 'file:3' } }),
+    { name: 'arm', form: 'pair' });
+  for (const none of [undefined, null, {}, { name: 7 }, { text: null }, { text: {} }, 'arm.kzip']) {
+    assert.equal(fileOf(none), undefined);
+  }
+  assert.equal(pageTitle('kerne-gui', undefined, false), 'untitled - kerne-gui');
+  assert.equal(pageTitle('kerne-gui', undefined, true), '* untitled - kerne-gui');
+  assert.equal(pageTitle('kerne-gui', { name: 'arm.kzip', key: 'file:1' }, false), 'arm - kerne-gui');
+  assert.equal(pageTitle('kerne-gui', { text: { name: 'arm.kops' } }, true), '* arm - kerne-gui');
+  // (A file named by our extension alone has no name to show.)
+  assert.equal(pageTitle('kerne-gui', { name: '.kzip' }, false), 'untitled - kerne-gui');
 });

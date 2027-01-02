@@ -64,7 +64,7 @@ import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutco
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
 import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
 import { printValue, str } from '@ncotb/kerne-optree/text';
-import { baseName, BINARY, PACKED, savedNames, TEXT, treeFiles } from './tree-files.ts';
+import { baseName, BINARY, fileOf, PACKED, pageTitle, savedNames, TEXT, treeFiles } from './tree-files.ts';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
@@ -1080,7 +1080,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     if (!typed) return;
     [lastTyped, lastSubtree] = [typed, subtree];
     const url = typedUrl(typed);
-    if (url) await openUrl(url, undefined, subtree || undefined);
+    // (Added to the scene, as Import... adds a file.)
+    if (url && alone) {
+      lastUrl = url;
+      hooks.onEvent?.({ type: 'load', url });
+      await importAlone(() => fromUrl(url), urlName(url), true);
+    } else if (url) await openUrl(url, undefined, subtree || undefined);
     else failed(typed, new OpenError('notAUrl', 'not a URL, nor a path within the content root'));
   } }, 'load').name('Load Demo or URL...');
   // The open model's file (not an export), read again from its File or URL, where the user chooses, its name
@@ -1621,6 +1626,12 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     say(`${files.map((f) => f.name).join(', ')}: made${noted ? ` (${noted} ${noted === 1 ? 'note' : 'notes'})` : ''}`);
     return files;
   };
+  // The page's title names the scene's file and marks unsaved changes.
+  const appTitle = document.title;
+  const retitle = () => {
+    const title = pageTitle(appTitle, session.shared.file, session.shared.unsaved);
+    if (document.title !== title) document.title = title;
+  };
   /** Whether what isn't saved may go: asked where there is any. */
   const mayLeave = async (what: string): Promise<boolean> => {
     if (!session.shared.unsaved) return true;
@@ -1647,9 +1658,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   };
   /** Save (`ask`: Save As...): where asked first, while the click still allows a save dialog; then made and written. */
   const saveScene = async (ask: boolean) => {
-    const last = session.shared.file as { name?: unknown; form?: unknown } | undefined;
-    let name = typeof last?.name === 'string' ? baseName(last.name) : 'scene';
-    let form: 'packed' | 'pair' = last?.form === 'pair' ? 'pair' : 'packed';
+    const last = fileOf(session.shared.file);
+    let name = last?.name || 'scene', form: 'packed' | 'pair' = last?.form ?? 'packed';
     if (ask || last === undefined) {
       const r = await showDialog({ key: 'saveScene', title: 'Save Scene', body: ['One file holds everything '
         + `(${PACKED}). A pair is the operations as text (${TEXT}), for version control, and the binary beside it `
@@ -2513,6 +2523,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     // A run of the optree begun (an edit's, a load's; meshing again, where the scene is a run's): its scene opened.
     if (remote && ev.type === 'began' && (ev.kind === 'run' || ev.kind === 'load'
       || (ev.kind === 'mesh' && session.shared.ran !== undefined))) openTree();
+    if (alone) retitle();
     if (remote && ev.stacks) stepControls();
     if (remote && detecting) {
       const x = detecting;
@@ -2627,6 +2638,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     remote.onJoined = (shared, sameScene) => {
       joins++;
       joinedNow();
+      if (alone) retitle();
       selectAsked.clear();
       // (An export asked before the connection was lost: its end won't be told.)
       exporting?.reject(new Error('the connection was lost'));
@@ -3204,7 +3216,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // the page with a model open asks too (the browser's prompt). Off by default on check pages (their automation).
   const leaving = { confirm: !check };
   const confirmControl = interaction.add(leaving, 'confirm').name('Confirm before leaving');
-  installBack({ confirm: () => leaving.confirm, hasModel: () => !!viewer.model,
+  // (A scene of the viewer's own server: what would be lost is what isn't saved.)
+  installBack({ confirm: () => leaving.confirm, hasModel: () => alone ? session.shared.unsaved : !!viewer.model,
     askLeave: async () => (await showDialog({ key: 'leave', title: 'Leave the viewer?',
       body: ['Going back leaves this page: the model and what you did with it here go with it.'],
       buttons: [{ label: 'Stay', value: 'cancel', primary: true }, { label: 'Leave', value: 'leave' }] }))
@@ -3410,8 +3423,10 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } catch {
         // (As dropped.)
       }
-      await (alone ? importAlone(() => fromFiles(files), files.map((f) => f.name).join(', '))
-        : remote ? uploadFiles(files) : openFiles(files));
+      // (A scene's own files are loaded, asking first where changes would go; a model's are added to the scene.)
+      if (alone && treeFiles(files)) {
+        if (await mayLeave('Loading another')) await scenes.load(files);
+      } else await (alone ? scenes.add(files) : remote ? uploadFiles(files) : openFiles(files));
     })();
   });
 

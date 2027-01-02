@@ -30,3 +30,20 @@ export function baseName(name: string): string {
   for (const ext of [PACKED, TEXT, BINARY]) if (name.endsWith(ext)) return name.slice(0, -ext.length);
   return name;
 }
+
+/**
+ * A session's file as a Save names it again: its name without our extension and its form, from what a Save recorded
+ * (`{name, form}`) or a Load named (a packed file's `{name}`, a pair's `{text: {name}}`). Undefined where the session
+ * has no file, or one with no name.
+ */
+export function fileOf(file: unknown): { name: string; form: 'packed' | 'pair' } | undefined {
+  const f = file as { name?: unknown; form?: unknown; text?: { name?: unknown } | null } | null | undefined;
+  if (typeof f?.name === 'string') return { name: baseName(f.name), form: f.form === 'pair' ? 'pair' : 'packed' };
+  if (typeof f?.text?.name === 'string') return { name: baseName(f.text.name), form: 'pair' };
+  return undefined;
+}
+
+/** The page's title for a scene: its file's name (`untitled` without one), marked where it has unsaved changes. */
+export function pageTitle(app: string, file: unknown, unsaved: boolean): string {
+  return `${unsaved ? '* ' : ''}${fileOf(file)?.name || 'untitled'} - ${app}`;
+}
