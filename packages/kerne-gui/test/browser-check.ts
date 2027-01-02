@@ -16679,12 +16679,17 @@ await check('optree pane menu and keys', async () => {
 // with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
 // empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
 await check('optree recording', async () => {
-  const bytes = fs.readFileSync(path.join(content, 'as1.glb'));
-  const sha256 = (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex');
+  // (The first import's file is this run's own, one triangle: nothing kept from an earlier page can stand in for
+  // it, so a replay that shows it was given it.)
+  const crypto = await import('node:crypto');
+  const obj = `# ${crypto.randomUUID()}\nv 0 0 0\nv 10 0 0\nv 0 10 0\nf 1 2 3\n`;
+  const bytes = Buffer.from(obj);
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const objFile = `new File([${JSON.stringify(obj)}], 'tri.obj')`;
   type Seen = { triangles: number; rows: string[] };
   const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
     cadViewer.record(true);
-    const first = await glbFile('as1.glb'), second = await glbFile('second.glb');
+    const first = ${objFile}, second = await glbFile('second.glb');
     await cadViewer.scenes.add([first], { x: 100 });
     await cadViewer.scenes.add([second]);
     await settled();
@@ -16717,33 +16722,34 @@ await check('optree recording', async () => {
     const rec = ${JSON.stringify(r.rec)};
     const saved = ${JSON.stringify(r.saved)}.map((f) => new File([Uint8Array.from(atob(f.data),
       (c) => c.charCodeAt(0))], f.name));
-    const first = await glbFile('as1.glb'), second = await glbFile('second.glb');
+    const first = ${objFile}, second = await glbFile('second.glb');
     const report = await cadViewer.replay(rec, { files: [first, second, ...saved] });
     await settled();
     const now = { ...seen(), name: cadViewer.optree.rows()[0].text };
     const short = await cadViewer.replay(rec, { files: [second, ...saved] });
-    return { report, now, short: short.divergences.map((d) => [d.kind, d.name]) };
-  })()`)).after as { now: Seen & { name: string }; short: [string, string][];
+    return { report, now, short: short.divergences.map((d) => [d.kind, d.name]), shortApplied: short.applied };
+  })()`)).after as { now: Seen & { name: string }; short: [string, string][]; shortApplied: number;
     report: { steps: number; applied: number; divergences: unknown[] } };
   const rows = ['g3:ran', 'a1:ran', 'a2:suppressed', 'bar:ran'];
-  expect(r.was.triangles === triangles && JSON.stringify(r.was.rows) === JSON.stringify(rows) && r.was.name === 'First',
+  expect(r.was.triangles === 1 && JSON.stringify(r.was.rows) === JSON.stringify(rows) && r.was.name === 'First',
     `recorded: ${JSON.stringify(r.was)}`);
   const kinds = r.events.map((e) => (e.type === 'edit' ? e.edits!.map((x) => x.op).join('+')
     : `${e.type} ${e.action}`));
   expect(JSON.stringify(kinds) === JSON.stringify(['insert', 'insert', 'suppress', 'group', 'rename', 'scene new',
     'scene load']), `the recording's events: ${JSON.stringify(kinds)}`);
-  expect(JSON.stringify(r.events[0]!.sources) === JSON.stringify([{ name: 'as1.glb', sha256, size: bytes.length }]) &&
+  expect(JSON.stringify(r.events[0]!.sources) === JSON.stringify([{ name: 'tri.obj', sha256, size: bytes.length }]) &&
     !r.events[0]!.fresh && r.events[1]!.sources![0]!.name === 'second.glb',
   `the imports' sources: ${JSON.stringify([r.events[0], r.events[1]!.sources])}`);
   expect(JSON.stringify(r.events[6]!.files!.map((f) => f.name).sort()) === '["kept.kops","kept.kscn"]',
     `the loaded scene's files: ${JSON.stringify(r.events[6])}`);
   expect(again.report.divergences.length === 0 && again.report.applied === again.report.steps &&
     again.report.steps >= 7, `the replay: ${JSON.stringify(again.report)}`);
-  expect(again.now.triangles === triangles && JSON.stringify(again.now.rows) === JSON.stringify(rows) &&
+  expect(again.now.triangles === 1 && JSON.stringify(again.now.rows) === JSON.stringify(rows) &&
     again.now.name === 'First', `replayed: ${JSON.stringify(again.now)}`);
-  // (Without the first import's file: said, by its name.)
-  expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'as1.glb'),
-    `a file not given: ${JSON.stringify(again.short)}`);
+  // (Without the first import's file: said, by its name, and that step not made.)
+  expect(again.short.some(([kind, name]) => kind === 'fileNotGiven' && name === 'tri.obj') &&
+    again.shortApplied === again.report.steps - 1, `a file not given: ${JSON.stringify([again.short,
+    again.shortApplied])}`);
   return undefined;
 });
 
