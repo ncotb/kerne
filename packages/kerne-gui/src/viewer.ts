@@ -62,6 +62,7 @@ import { showTapMark, TAP_MARK_MS, type TapKind } from './tap-mark.ts';
 import { pushAll } from './arrays.ts';
 import { OpenError } from './outcomes.ts';
 import { ModelWants, type FromConnection, type ToConnection } from './connection.ts';
+import type { ClientEvent } from '@ncotb/kerne-pipeline/client-events';
 
 /**
  * An export ended without its meshes coming back: the model worker died, hung or failed outside the export
@@ -261,6 +262,9 @@ function dispose(root: THREE.Object3D): void {
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
   });
 }
+
+/** The events of an optree's run that draw nothing (kerne-pipeline's client-events). */
+const RUN_EVENTS: ReadonlySet<string> = new Set(['tree', 'ran', 'saved']);
 
 export class Viewer {
   readonly renderer: THREE.WebGLRenderer;
@@ -1873,6 +1877,9 @@ export class Viewer {
     return this.worker;
   }
 
+  /** A run's own events as a load is told them (`tree`, `ran`, `saved`: kerne-pipeline's client-events). */
+  onRun?: (ev: ClientEvent) => void;
+
   private async loadModel(src: Source, format: Format, gen: number, keep: boolean): Promise<void> {
     // (Another scene: the last's models, and any still coming, are dropped with it.)
     this.modelsTo.clear();
@@ -1938,6 +1945,12 @@ export class Viewer {
           // (Healing comes after the scene, its parts meshed as they're healed.)
           this.healed(ev);
           if (model) progress();
+          continue;
+        }
+        // (An optree's run says its tree, its operations' outcomes and the names they made before its scene, and a
+        // save its end: the session's and the tree panel's, nothing to draw.)
+        if (RUN_EVENTS.has((ev as { type: string }).type)) {
+          this.onRun?.(ev as unknown as ClientEvent);
           continue;
         }
         if (ev.type === 'importing') {

@@ -62,6 +62,8 @@ import { roundTrips, type FromConnection, type LoadMeasure, type RoundTrips, typ
 import { isRefused, sameJson, type Command, type Json, type Outcome as WorkOutcome,
   type OverrideChange } from '@ncotb/kerne-session';
 import { decodeBlob } from '@ncotb/kerne-pipeline/blobs';
+import { crossed } from '@ncotb/kerne-pipeline/pipeline-port';
+import { printValue, str } from '@ncotb/kerne-optree/text';
 import type { Exported } from './export-model.ts';
 import type { Pick } from './pick.ts';
 import { appearanceOpen, closeAppearance, refreshAppearance, showAppearance } from './appearance-dialog.ts';
@@ -356,7 +358,7 @@ function layOut(folder: GUI, order: readonly (Control | GUI)[]): void {
 
 
 export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLElement, detailsElement: HTMLElement,
-  client?: Worker): Ui {
+  client?: Worker, alone = false): Ui {
   installControlKeys();
   const gui = new GUI({ title: `kerne ${VERSION}`.trim() });
   // The settings (File's Settings...): a lil-gui of their own, not placed on the page (the dialog shows it), its
@@ -1000,6 +1002,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   const openUrl = (url: string, fetched?: Source, subtree?: string) => {
     lastUrl = url;
     hooks.onEvent?.({ type: 'load', url, ...(subtree ? { subtree } : {}) });
+    if (alone) return importAlone(async () => fetched ?? fromUrl(url), urlName(url));
     // (Named by its file: a demo's URL is long and says nothing more; a failure's message gives the URL.)
     return open(async () => {
       const src = fetched ?? await fromUrl(url);
@@ -1015,7 +1018,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     } catch (e) {
       return failed('a file', e);
     }
-    return remote ? uploadFiles(files) : openFiles(files);
+    return alone ? importAlone(() => fromFiles(files), files.map((f) => f.name).join(', '))
+      : remote ? uploadFiles(files) : openFiles(files);
   } }, 'open').name('Open file...');
   // One node of a file's tree alone (Source.subtree): its tree path asked first (the last one offered again), then the
   // file picked.
@@ -1039,7 +1043,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // What was typed is shown again next time; what's loaded (and recorded) is the URL it names.
   let lastTyped = '', lastSubtree = '';
   file.add({ load: async () => {
-    if (remote) return loadFromServer();
+    if (remote && !alone) return loadFromServer();
     let subtree = lastSubtree;
     const typed = await askUrl({ value: lastTyped || lastUrl,
       content: demoPicker(catalogUrl(), viewer.settings.profile),
@@ -1490,6 +1494,56 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     return { name: names.find((n) => formatOf(n)) ?? names[0] ?? 'model', size: 0, sha256: '', remote: source,
       ...(typeof s.subtree === 'string' ? { subtree: s.subtree } : {}) };
   };
+  // A viewer working alone as the client of its own server (`alone`; local-server-worker.ts): its scene is an
+  // optree's, opened when the session says a run of it began; the files it was given are kept by their SHA-256 for
+  // its server's asks (a picked file read again when asked, an address fetched again, else the bytes).
+  const given = new Map<string, () => Promise<Uint8Array>>();
+  const treeSource = (): Source => ({ name: 'scene', size: 0, sha256: '', remote: { tree: true } });
+  // (Resolved once the page has joined its server's session: a link's model is asked for before that.)
+  let joinedNow!: () => void;
+  const hasJoined = new Promise<void>((resolve) => (joinedNow = resolve));
+  // (Those waiting for the scene an import of theirs makes: told the open's report, or its failure's.)
+  let treeWaiters: ((r: Record<string, unknown>) => void)[] = [];
+  const openTree = () => {
+    const src = treeSource(), waiting = treeWaiters;
+    treeWaiters = [];
+    reopening = src;
+    awaiting = true;
+    void open(async () => src, src.name, !!panel?.model, { fresh: true, off: [] })
+      .then((r) => { for (const f of waiting) f(r); });
+  };
+  /**
+   * A source read (fromFiles, fromUrl) made the scene: a new optree with its import alone. Resolves as an open does,
+   * with the report of the scene's showing.
+   */
+  const importAlone = (get: () => Promise<Source | undefined>, what: string): Promise<Record<string, unknown>> =>
+    (opening = importedAlone(get, what));
+  const importedAlone = async (get: () => Promise<Source | undefined>, what: string):
+    Promise<Record<string, unknown>> => {
+    say(`reading ${what}...`);
+    try {
+      const src = await get();
+      if (!src) {
+        throw new OpenError('noModel', `no model among the files (${Object.values(INPUT_FORMATS)
+          .flatMap((f) => f.extensions).join(', ')})`);
+      }
+      const bytes = src.bytes, file = src.file, url = src.url;
+      given.set(src.sha256, file ? async () => new Uint8Array(await file.arrayBuffer())
+        : url ? async () => new Uint8Array(await (await fetch(url)).arrayBuffer())
+          : async () => new Uint8Array(bytes!.slice(0)));
+      await hasJoined;
+      const line = `import a ${printValue(str(src.name))} ${url ? `url=${printValue(str(url))} ` : ''}`
+        + `size=${src.size} sha256=${src.sha256}`;
+      if (!session.send({ type: 'new' }) || !session.send({ type: 'edit', edits: [{ op: 'insert', text: line }] })) {
+        throw new Error('the viewer\'s own server can\'t be reached');
+      }
+      return await new Promise((resolve) => treeWaiters.push(resolve));
+    } catch (e) {
+      failed(what, e);
+      report({ error: (e as Error).message, errorCode: openErrorCode(e) });
+      return { error: (e as Error).message };
+    }
+  };
   // A client's Save original...: the open source's file of the model's name as its server has it now
   // (`GET source/<n>`), which says by a header whether it's still what the open read.
   const readFromServer = async (src: Source): Promise<{ bytes: ArrayBuffer; same: boolean }> => {
@@ -1513,8 +1567,20 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       if (!id) return reject(new Error('the server can\'t be reached'));
       exporting = { id, tell, resolve, reject };
     });
+  const taking = new Map<number, (bytes: Uint8Array | undefined) => void>();
+  let takes = 0;
   const exported = async (outcome: string, d: ExportEnd): Promise<Exported> => {
     const bytes = async (path: string) => {
+      if (alone) {
+        // (The page's own server: the blob taken from it, once.)
+        const got = await new Promise<Uint8Array | undefined>((resolve) => {
+          const n = ++takes;
+          taking.set(n, resolve);
+          client!.postMessage({ type: 'take', n, hash: path.split('/').pop()! } satisfies ToConnection);
+        });
+        if (!got) throw new Error('the export wasn\'t kept');
+        return got;
+      }
       const r = await fetch(new URL(path, document.baseURI));
       if (!r.ok) throw new Error(`the server didn't give the export (${r.status})`);
       return new Uint8Array(await r.arrayBuffer());
@@ -2313,6 +2379,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         void open(async () => src, src.name);
       }
     }
+    // A run of the optree begun (an edit's, a load's; meshing again, where the scene is a run's): its scene opened.
+    if (remote && ev.type === 'began' && (ev.kind === 'run' || ev.kind === 'load'
+      || (ev.kind === 'mesh' && session.shared.ran !== undefined))) openTree();
     if (remote && ev.stacks) stepControls();
     if (remote && detecting) {
       const x = detecting;
@@ -2387,7 +2456,25 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       else if (m.type === 'link') (m.state === 'closed' ? remote.closed() : remote.silent());
       else if (m.type === 'reload') void meshAgain(undefined, false, true);
       else if (m.type === 'measured') measured = m.measure;
-      else if (m.type === 'kept') {
+      else if (m.type === 'blob') {
+        taking.get(m.n)?.(m.bytes);
+        taking.delete(m.n);
+      } else if (m.type === 'source' || m.type === 'read') {
+        // The page's own server asks for a file it was given: an import's source by its hash; none where it has none.
+        const { id } = m;
+        const sha = m.type === 'source' ? m.named.sha256 : String((m.file as { sha256?: unknown } | null)?.sha256);
+        const get = given.get(sha);
+        const name = m.type === 'source' ? m.named.name : String((m.file as { name?: unknown } | null)?.name ?? '');
+        void (async () => {
+          try {
+            const bytes = await get?.();
+            client.postMessage({ type: 'file', id, name, ...(bytes ? { bytes } : {}) } satisfies ToConnection,
+              bytes ? [bytes.buffer as ArrayBuffer] : []);
+          } catch (e) {
+            client.postMessage({ type: 'file', id, error: crossed(e) } satisfies ToConnection);
+          }
+        })();
+      } else if (m.type === 'kept') {
         if (m.n === keeps) keeping?.(m.ok);
         keeping = undefined;
       } else if (m.type === 'synced') {
@@ -2400,6 +2487,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     let keeps = 0, keeping: ((ok: boolean) => void) | undefined;
     remote.onJoined = (shared, sameScene) => {
       joins++;
+      joinedNow();
       selectAsked.clear();
       // (An export asked before the connection was lost: its end won't be told.)
       exporting?.reject(new Error('the connection was lost'));
@@ -2436,7 +2524,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
           };
           client.postMessage({ type: 'keep', n: ++keeps } satisfies ToConnection);
         } else reopen();
-      }
+      } else if (shared.scene !== undefined) openTree();
     };
     // Lost (the socket closed, or the server silent): the page waits behind a box until it's heard again.
     // A server that answers but asks for a login (started again: its logins are kept in memory) never takes the
@@ -2464,9 +2552,14 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         exporting = undefined;
       } else if (detecting?.id === id) {
         detectionEnded({ text: `The server refused it: ${refusal.message}`, error: true, outcome: 'stopped' });
-      } else say(`the server refused it: ${refusal.message}`, true);
+      } else {
+        say(`the server refused it: ${refusal.message}`, true);
+        for (const f of treeWaiters.splice(0)) f({ error: refusal.message });
+      }
     };
-    client.postMessage({ type: 'connect', base: document.baseURI } satisfies ToConnection);
+    client.postMessage((alone ? { type: 'local', settings: plain(settings), detection: plain(viewer.edgeDetection),
+      defaults: { ...settings }, workers: viewer.workerCount() }
+      : { type: 'connect', base: document.baseURI }) satisfies ToConnection);
   }
   /** The server's roots (a session's client's): what `GET roots` lists. */
   const serverRoots = async (): Promise<ServerRoot[]> => {
@@ -3174,7 +3267,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
       } catch {
         // (As dropped.)
       }
-      await (remote ? uploadFiles(files) : openFiles(files));
+      await (alone ? importAlone(() => fromFiles(files), files.map((f) => f.name).join(', '))
+        : remote ? uploadFiles(files) : openFiles(files));
     })();
   });
 

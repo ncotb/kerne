@@ -113,25 +113,31 @@ test('blobs: kept while the state names them or their work goes on, an end\'s un
   await tick();
   await m.host.blobs.put(bytes(5), 'mesh', 'h5');
   assert.deepEqual(['h1', 'h2', 'h4', 'h5'].map((h) => !!server.blob(h)), [true, false, true, false]);
-  // An export's file: named by its end alone, kept until taken once, then gone. One that failed keeps nothing.
+  // An export's files and what it says: named by its end alone, each kept until taken once, then gone.
   send({ type: 'export', request: {} });
   const x = works[2]!;
-  await x.host.blobs.put(bytes(6), 'export', 'h6');
-  await x.host.blobs.put(bytes(7), 'export', 'h7');
-  x.end('done', { blob: 'h6', second: 'h7', name: 'a.glb' });
+  for (const n of [6, 7, 8, 9, 10]) await x.host.blobs.put(bytes(n), 'export', `h${n}`);
+  x.end('done', { blob: 'h6', second: { blob: 'h7', name: 'a.bin' }, diagnostics: 'h8', notes: 'h9', name: 'a.glb' });
   await tick();
+  assert.deepEqual(['h6', 'h7', 'h8', 'h9', 'h10'].map((h) => !!server.blob(h)), [true, true, true, true, false]);
   assert.deepEqual([...server.take('h6')!], [6, 6, 6]);
   assert.equal(server.blob('h6'), undefined);
   assert.ok(server.blob('h7') && server.blob('h1') && server.blob('h4'));
   assert.equal(server.take('nothing'), undefined);
+  // One refused (ended failed) says why in a blob, kept too; what the end before named and nobody took goes.
   send({ type: 'export', request: {} });
-  await works[3]!.host.blobs.put(bytes(8), 'export', 'h8');
-  works[3]!.end('failed', { blob: 'h8' });
+  await works[3]!.host.blobs.put(bytes(11), 'export', 'h11');
+  works[3]!.end('failed', { diagnostics: 'h11', refused: true });
   await tick();
-  assert.equal(server.blob('h8'), undefined);
+  assert.deepEqual(['h7', 'h8', 'h11'].map((h) => !!server.blob(h)), [false, false, true]);
+  // An end that names nothing kept leaves what the last named.
+  send({ type: 'mesh' });
+  works[4]!.end('done', { blob: 'never put' });
+  await tick();
+  assert.ok(server.blob('h11'));
   // A put with no hash is the pipeline's bug, not the store's to hash.
   send({ type: 'mesh' });
-  await assert.rejects(works[4]!.host.blobs.put(bytes(1), 'mesh'), /without its hash/);
+  await assert.rejects(works[5]!.host.blobs.put(bytes(1), 'mesh'), /without its hash/);
 });
 
 test('work stopped by the work that takes its place: told to the pipeline, and what it says and puts counts no more',

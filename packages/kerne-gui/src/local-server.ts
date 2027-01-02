@@ -6,8 +6,9 @@
 // page's: a load's file and an import's source are asked of it (`read`, `source`).
 //
 // Blobs are kept while the session's state names them (its scene, its run, its parts' events, its end), while the
-// work that put them is under way, and, an end's own (an export's or a save's file, named by the end's detail),
-// until taken once (`take`). Nothing here knows what carries its messages (local-server-worker.ts does).
+// work that put them is under way, and, an end's own (an export's or a save's file and what it says, named by the
+// end's detail, however it ended: one refused says why in a blob), until taken once (`take`) or until another end
+// names blobs. Nothing here knows what carries its messages (local-server-worker.ts does).
 
 import { isRefused, Session, type Effect, type HostRefusal, type Json, type Pipeline, type ServerMessage,
   type SessionEvent, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
@@ -37,10 +38,14 @@ function blobsOf(ev: WorkEvent | undefined, into: Set<string>): void {
   if (Array.isArray(list)) for (const h of list) if (typeof h === 'string') into.add(h);
 }
 
-/** The blobs an end's detail names (an export's `blob` and `second`, a save's). */
+/**
+ * The blobs an end's detail names: an export's or a save's file (`blob`), its second file (`second.blob`), what it
+ * has to say (`diagnostics`, `notes`).
+ */
 function endBlobs(detail: Json | undefined): string[] {
-  const d = (detail ?? {}) as { blob?: unknown; second?: unknown };
-  return [d.blob, d.second].filter((h): h is string => typeof h === 'string');
+  const d = (detail ?? {}) as { blob?: unknown; second?: { blob?: unknown } | null; diagnostics?: unknown;
+    notes?: unknown };
+  return [d.blob, d.second?.blob, d.diagnostics, d.notes].filter((h): h is string => typeof h === 'string');
 }
 
 /** The server of a viewer working alone (the file's comment). */
@@ -50,8 +55,8 @@ export class LocalServer {
   private readonly blobs = new Map<string, Uint8Array>();
   /** What each work under way has put. */
   private readonly fresh = new Map<number, Set<string>>();
-  /** What ends' details name, until taken. */
-  private readonly ended = new Set<string>();
+  /** What the last end that named blobs named, until taken. */
+  private ended = new Set<string>();
   private joined = false;
 
   /** A server with its session, nothing loaded, nobody joined. */
@@ -137,7 +142,8 @@ export class LocalServer {
       this.fresh.set(work, put);
       const end = (outcome: 'done' | 'cancelled' | 'failed', detail?: Json) => {
         over = true;
-        if (outcome === 'done') for (const h of endBlobs(detail)) if (this.blobs.has(h)) this.ended.add(h);
+        const named = endBlobs(detail).filter((h) => this.blobs.has(h));
+        if (named.length) this.ended = new Set(named);
         const events = this.session.end(work, outcome, detail);
         this.fresh.delete(work);
         this.broadcast(events);
