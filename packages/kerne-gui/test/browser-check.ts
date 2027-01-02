@@ -16444,6 +16444,156 @@ if (staticServer) {
   });
 }
 
+// The viewer as its own server's client (?pipeline=1): its scene an optree's. What each page says is compared with
+// the reference scene's counts and box (as1.glb's, a mesh file: nothing healed or meshed), and a saved text with the
+// line written here by hand.
+const ALONE = `
+  const settled = async () => {
+    for (let t = 0; t < 200; t++) {
+      await new Promise((res) => setTimeout(res, 150));
+      await cadViewer.idle();
+      if (t > 1 && !cadViewer.optree.rows().some((r) => r.state === 'unrun')) break;
+    }
+  };
+  const glbFile = async (name) => new File([await (await fetch('/content/as1.glb')).blob()], name);
+  const seen = () => ({ triangles: viewer.stats().triangles,
+    rows: cadViewer.optree.rows().map((r) => (r.id || 'bar') + ':' + r.state) });
+  await cadViewer.ready;`;
+// An import with a placement: the model's triangles, its box moved by the placement; the saved text's import line
+// (the file's size and hash taken here); a second import doubles the triangles; an empty scene; the saved pair loaded
+// is the scene saved.
+await check('optree import save load', async () => {
+  const bytes = fs.readFileSync(path.join(content, 'as1.glb'));
+  const line = `import a1 "as1.glb" size=${bytes.length} sha256=${
+    (await import('node:crypto')).createHash('sha256').update(bytes).digest('hex')} t=(100 -20 5)`;
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    const first = await cadViewer.scenes.add([await glbFile('as1.glb')], { x: 100, y: -20, z: 5 });
+    await settled();
+    const one = seen();
+    const saved = await cadViewer.scenes.save({ name: 'kept', form: 'pair' });
+    const text = new TextDecoder().decode(saved.find((f) => f.name.endsWith('.kops')).bytes);
+    await cadViewer.scenes.add([await glbFile('second.glb')]);
+    await settled();
+    const two = seen();
+    await cadViewer.scenes.fresh();
+    await settled();
+    const none = seen();
+    const again = await cadViewer.scenes.load(saved.map((f) => new File([f.bytes], f.name)));
+    await settled();
+    return { box: first.box, one, names: saved.map((f) => f.name).sort(), text, two, none, loaded: seen(),
+      loadedBox: again.box };
+  })()`)).after as { box: number[][]; one: Seen; names: string[]; text: string; two: Seen; none: Seen; loaded: Seen;
+    loadedBox: number[][] };
+  const at = [100, -20, 5];
+  const moved = (box: number[][]) => [0, 1, 2].every((k) => Math.abs(box[0]![k]! - lo[k]! - at[k]!) < TOL &&
+    Math.abs(box[1]![k]! - hi[k]! - at[k]!) < TOL);
+  expect(r.one.triangles === triangles && moved(r.box) && JSON.stringify(r.one.rows) === '["a1:ran","bar:ran"]',
+    `one import: ${JSON.stringify([r.one, r.box])}, expected ${triangles} triangles`);
+  expect(JSON.stringify(r.names) === '["kept.kops","kept.kscn"]', `saved: ${r.names}`);
+  const lines = r.text.split('\n');
+  expect(lines[0] === 'kerne 1 next=2' && lines[1] === line, `the text: ${lines.slice(0, 2).join(' | ')}, expected ${
+    line}`);
+  expect(r.two.triangles === 2 * triangles && r.two.rows.length === 3, `two imports: ${JSON.stringify(r.two)}`);
+  expect(r.none.triangles === 0 && JSON.stringify(r.none.rows) === '["bar:ran"]', `fresh: ${JSON.stringify(r.none)}`);
+  expect(r.loaded.triangles === triangles && moved(r.loadedBox) && r.loaded.rows[0] === 'a1:ran',
+    `loaded: ${JSON.stringify([r.loaded, r.loadedBox])}`);
+  return undefined;
+});
+// The optree's edits (the pane's, cadViewer.optree.edit): a node suppressed isn't in the scene, nor one below the
+// bar; an edit that can't be made is refused whole and changes nothing; a group removed takes what it holds.
+await check('optree edits', async () => {
+  type Seen = { triangles: number; rows: string[] };
+  const r = (await page('?pipeline=1&check', `(async () => { ${ALONE}
+    await cadViewer.scenes.add([await glbFile('one.glb')]);
+    await cadViewer.scenes.add([await glbFile('two.glb')], { x: 500 });
+    await settled();
+    const out = { both: seen() };
+    const edit = async (name, edits) => {
+      const made = cadViewer.optree.edit(edits);
+      await settled();
+      out[name] = { made, ...seen() };
+    };
+    await edit('suppressed', [{ op: 'suppress', ids: ['a2'], suppressed: true }]);
+    await edit('back', [{ op: 'suppress', ids: ['a2'], suppressed: false }]);
+    await edit('barred', [{ op: 'bar', at: { index: 1 } }]);
+    await edit('unbarred', [{ op: 'bar' }]);
+    await edit('refused', [{ op: 'suppress', ids: ['a1'], suppressed: true }, { op: 'remove', ids: ['zz'] }]);
+    await edit('grouped', [{ op: 'group', ids: ['a1', 'a2'], name: 'Both' }]);
+    const group = cadViewer.optree.rows().find((r) => r.kind === 'group').id;
+    await edit('gone', [{ op: 'remove', ids: [group] }]);
+    return out;
+  })()`)).after as Record<string, Seen & { made?: boolean }>;
+  const is = (name: string, n: number, rows: string[], made = true) => expect(r[name]!.triangles === n * triangles &&
+    JSON.stringify(r[name]!.rows) === JSON.stringify(rows) && (name === 'both' || r[name]!.made === made),
+  `${name}: ${JSON.stringify(r[name])}, expected ${n * triangles} triangles, ${rows}`);
+  is('both', 2, ['a1:ran', 'a2:ran', 'bar:ran']);
+  is('suppressed', 1, ['a1:ran', 'a2:suppressed', 'bar:ran']);
+  is('back', 2, ['a1:ran', 'a2:ran', 'bar:ran']);
+  is('barred', 1, ['a1:ran', 'bar:ran', 'a2:rolledBack']);
+  is('unbarred', 2, ['a1:ran', 'a2:ran', 'bar:ran']);
+  is('refused', 2, ['a1:ran', 'a2:ran', 'bar:ran'], false);
+  is('grouped', 2, ['g3:ran', 'a1:ran', 'a2:ran', 'bar:ran']);
+  is('gone', 0, ['bar:ran']);
+  return undefined;
+});
+// The scene tree's operations and the Definitions section: an import taken as definitions places nothing and lists
+// its root; Instantiate on it (its menu, its dialog) places the model; the root instantiated again (an operation's
+// line by its stable names) doubles it; both placements selected and removed (the tree's menu on several) leave
+// nothing placed and the definition listed again.
+await check('optree definitions and scene operations', async () => {
+  type Seen = { triangles: number; rows: string[]; definitions: string[] };
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    const all = () => ({ ...seen(), definitions: document.getElementById('definitions').hidden ? []
+      : [...document.querySelectorAll('.definition-row')].map((d) => d.firstChild.nextSibling.textContent) });
+    const pressed = async (row, key, answer) => {
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 30,
+        clientY: b.top + 5 }));
+      await new Promise((res) => setTimeout(res, 200));
+      const menu = document.querySelector('.cv-menu');
+      menu.querySelector('[data-action=operations]')?.click();
+      await new Promise((res) => setTimeout(res, 200));
+      menu.querySelector('[data-action=' + key + ']').click();
+      await new Promise((res) => setTimeout(res, 300));
+      if (answer) document.querySelector('dialog[open] button.primary').click();
+      await settled();
+    };
+    await cadViewer.scenes.add([await glbFile('as1.glb')], { take: 'definitions' });
+    await settled();
+    const out = { unplaced: all() };
+    await pressed(document.querySelector('.definition-row'), 'opInstantiate', true);
+    out.placed = all();
+    const nodes = viewer.nodes, root = nodes.nodes.findIndex((n) => n.kind === 'assembly');
+    const names = nodes.operationNames(root);
+    out.named = !!names.placement && !!names.definition;
+    cadViewer.optree.edit([{ op: 'insert', text: 'instantiate n0 ' + names.definition + ' t=(0 0 400)' }]);
+    await settled();
+    out.twice = all();
+    const roots = cadViewer.nodes().filter((n) => !n.path.includes('/')).map((n) => n.path);
+    out.roots = roots.length;
+    // (The selection is the session's: it comes back from the viewer's own server.)
+    cadViewer.select(roots);
+    for (let t = 0; t < 100 && cadViewer.state().selected.length < 2; t++) {
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    const rows = [...document.querySelectorAll('#tree .tree-row')];
+    await pressed(rows[0], 'opRemove', false);
+    out.removed = all();
+    return out;
+  })()`)).after as { unplaced: Seen; placed: Seen; named: boolean; twice: Seen; roots: number; removed: Seen };
+  const is = (name: 'unplaced' | 'placed' | 'twice' | 'removed', n: number, rows: string[], definitions: number) =>
+    expect(r[name].triangles === n * triangles && JSON.stringify(r[name].rows) === JSON.stringify(rows) &&
+      r[name].definitions.length === definitions,
+    `${name}: ${JSON.stringify(r[name])}, expected ${n * triangles} triangles, ${rows}, ${definitions} definitions`);
+  is('unplaced', 0, ['a1:ran', 'bar:ran'], 1);
+  is('placed', 1, ['a1:ran', 'a2:ran', 'bar:ran'], 0);
+  expect(r.named && r.roots === 2, `the root's names, the roots: ${JSON.stringify([r.named, r.roots])}`);
+  is('twice', 2, ['a1:ran', 'a2:ran', 'a3:ran', 'bar:ran'], 0);
+  is('removed', 0, ['a1:ran', 'a2:ran', 'a3:ran', 'a4:ran', 'a5:ran', 'bar:ran'], 1);
+  return undefined;
+});
+
 await shutdown();
 const rounded = [lo, hi].map((v) => v.map((x) => +x.toFixed(3)));
 console.log(`expected: ${triangles} triangles, ${segments} edge segments, box ${JSON.stringify(rounded)}`);

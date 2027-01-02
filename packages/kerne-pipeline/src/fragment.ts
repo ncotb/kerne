@@ -10,6 +10,7 @@ import { coded, type Diagnostic, floatPositions, hasCode, keepDefinitions, type 
 import { importModel, type ModelInput, withImportChoices } from '@ncotb/importers';
 import { type Anchor, anchorMaker, graftRunner, isProblem, type LedgerReport, leaves, type Operation,
   type Optree, problem, type Problem, type Runner } from '@ncotb/kerne-optree';
+import type { GltfImportOptions } from '@ncotb/gltf-import';
 import type { KernePoolBase } from '@ncotb/kerne-workers';
 import { type ImportProgress } from '@ncotb/step-import';
 import { decodeImport, fragmentKey, FRAGMENT_VERSIONS, type FragmentVersions, type ImportParams,
@@ -160,6 +161,8 @@ export interface FragmentOptions {
   operation?: string;
   /** Told the import's progress. */
   onProgress?: (p: ImportProgress) => void;
+  /** gltf-import's options (Draco's decoder, where the host's isn't found by default: a browser's worker). */
+  gltf?: GltfImportOptions;
   /** Told the healing's events. */
   emit?: (e: ModelEvent) => void;
   /** Whether to stop: checked between phases, and by healing between parts; a fragment stopped is none. */
@@ -232,7 +235,7 @@ export async function importFragment(input: ModelInput, p: ImportParams, o: Frag
   const r = p.reading;
   const opts = withImportChoices({ dropDegenerate: r.dropDegenerate, repairNestedEdges: r.repairNestedEdges,
     creaseAngle: r.creaseAngle }, { step: { heal: { heal: false }, ...(r.encoding ? { encoding: r.encoding } : {}),
-    ...(o.onProgress ? { onProgress: o.onProgress } : {}) } });
+    ...(o.onProgress ? { onProgress: o.onProgress } : {}) }, ...(o.gltf ? { gltf: o.gltf } : {}) });
   const imported = await importModel(input, opts);
   const taken = takeOf(imported, p.take);
   if (!taken) throw new OpenError('noSubtree', `no node ${(p.take as { path: string }).path} in the file's tree`);

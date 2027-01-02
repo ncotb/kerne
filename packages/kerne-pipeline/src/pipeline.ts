@@ -704,7 +704,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         s.emit({ type: 'importing', progress: { phase: 'healing', done: healing.done, total: healing.total } });
       };
       const prepared = await prepareImports(tree, st.fragments, keys, opened, { pool, workers: n, store: st.store,
-        cancelled, emit: healed, onProgress: (progress) => {
+        cancelled, emit: healed, ...(opts.gltf ? { gltf: opts.gltf } : {}), onProgress: (progress) => {
           const now = performance.now();
           if (now - told < PROGRESS_MS) return;
           told = now;
