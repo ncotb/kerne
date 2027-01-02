@@ -16678,6 +16678,87 @@ await check('optree pane menu and keys', async () => {
 // A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
 // with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
 // empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+// The optree pane's rows dragged by pointer: one to another place; the bar, which leaves what's after it not run; two
+// selected and apart, by one of them, together in the tree's order; one into a group, by the group's row's middle; a
+// press released a little off where it began is no drag.
+await check('optree pane drags', async () => {
+  type Row = { id: string; state: string; depth: number };
+  type Seen = { rows: Row[]; triangles: number };
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    for (const n of ['one.glb', 'two.glb', 'three.glb']) {
+      await cadViewer.scenes.add([await glbFile(n)]);
+      await settled();
+    }
+    const pane = document.getElementById('optree');
+    const now = () => ({ triangles: viewer.stats().triangles, rows: cadViewer.optree.rows().map((r) =>
+      ({ id: r.id || 'bar', state: r.state, depth: r.depth })) });
+    const rowOf = (id) => document.querySelector(id === 'bar' ? '.optree-row.bar' : '.optree-row[data-id=' + id + ']');
+    // A press on a row, moved to a height of another row's (0 its top, 1 its bottom), released there.
+    const drag = async (from, to, at, watch) => {
+      const a = rowOf(from).getBoundingClientRect(), b = rowOf(to).getBoundingClientRect();
+      const x = a.left + 40, y = a.top + a.height / 2, ty = b.top + b.height * at;
+      const ev = (type, cy) => (document.elementFromPoint(x, y) ?? pane).dispatchEvent(new PointerEvent(type,
+        { bubbles: true, clientX: x, clientY: cy, button: 0, pointerId: 1, pointerType: 'mouse' }));
+      ev('pointerdown', y);
+      ev('pointermove', y - 8);
+      pane.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: ty, pointerId: 1 }));
+      if (watch) watch();
+      pane.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: x, clientY: ty, pointerId: 1 }));
+      await settled();
+      return now();
+    };
+    const out = { start: now() };
+    out.moved = await drag('a3', 'a1', 0.1, () => {
+      out.during = [pane.classList.contains('dragging'), !document.querySelector('.optree-drop').hidden];
+    });
+    out.after = [pane.classList.contains('dragging'), !document.querySelector('.optree-drop').hidden];
+    out.barred = await drag('bar', 'a1', 0.1);
+    out.unbarred = await drag('bar', 'a2', 0.9);
+    cadViewer.optree.select(['a3', 'a2']);
+    out.pair = await drag('a3', 'a2', 0.9);
+    cadViewer.optree.select(['a1']);
+    cadViewer.optree.menu(0).find((i) => i.key === 'group').action();
+    await new Promise((res) => setTimeout(res, 400));
+    const d = document.querySelector('dialog[data-key=groupName]');
+    d.querySelector('input').value = 'Kept';
+    d.querySelector('button.primary').click();
+    await settled();
+    out.grouped = now();
+    const group = out.grouped.rows.find((r) => r.id.startsWith('g')).id;
+    out.into = await drag('a3', group, 0.5);
+    // (A press and a release with a move too small to be a drag between.)
+    const box = rowOf('a2').getBoundingClientRect();
+    const small = [];
+    for (const [t, dy] of [['pointerdown', 0], ['pointermove', 2], ['pointerup', 2]]) {
+      document.elementFromPoint(box.left + 40, box.top + 9).dispatchEvent(new PointerEvent(t, { bubbles: true,
+        clientX: box.left + 40, clientY: box.top + 9 + dy, button: 0, pointerId: 1 }));
+      small.push(pane.classList.contains('dragging'));
+    }
+    await settled();
+    out.still = now();
+    out.small = small;
+    return out;
+  })()`)).after as { start: Seen; moved: Seen; during: boolean[]; after: boolean[]; barred: Seen; unbarred: Seen;
+    pair: Seen; grouped: Seen; into: Seen; still: Seen; small: boolean[] };
+  const ids = (x: Seen) => x.rows.map((y) => y.id).join(' ');
+  const one = r.start.triangles / 3;
+  expect(ids(r.start) === 'a1 a2 a3 bar' && one > 0, `three imports: ${JSON.stringify(r.start)}`);
+  expect(ids(r.moved) === 'a3 a1 a2 bar' && r.moved.triangles === 3 * one, `a3 above a1: ${JSON.stringify(r.moved)}`);
+  expect(JSON.stringify([r.during, r.after]) === '[[true,true],[false,false]]',
+    `the drag shown: ${JSON.stringify([r.during, r.after])}`);
+  expect(ids(r.barred) === 'a3 bar a1 a2' && r.barred.triangles === one &&
+    r.barred.rows.map((y) => y.state).join(' ') === 'ran ran rolledBack rolledBack', `the bar above a1: ${
+    JSON.stringify(r.barred)}`);
+  expect(ids(r.unbarred) === 'a3 a1 a2 bar' && r.unbarred.triangles === 3 * one, `the bar at the end: ${
+    JSON.stringify(r.unbarred)}`);
+  expect(ids(r.pair) === 'a1 a3 a2 bar', `a3 and a2 below a2, by a3: ${JSON.stringify(r.pair)}`);
+  const g = r.grouped.rows.find((y) => y.id.startsWith('g'))?.id;
+  expect(ids(r.grouped) === `${g} a1 a3 a2 bar`, `a1 grouped: ${JSON.stringify(r.grouped)}`);
+  expect(ids(r.into) === `${g} a1 a3 a2 bar` && r.into.rows.map((y) => y.depth).join(' ') === '0 1 1 0 0' &&
+    r.into.triangles === 3 * one, `a3 into the group: ${JSON.stringify(r.into)}`);
+  expect(JSON.stringify(r.still) === JSON.stringify(r.into) && !r.small.some((x) => x), `a press alone: ${
+    JSON.stringify([r.still, r.small])}`);
+});
 // Save under ?pipeline=1: the first asks for a name and a form, then where each file goes; the next writes the same
 // files with no question, the scene as it is then; Save As... asks again, under the same name too, and a Save after
 // it writes where that said.
