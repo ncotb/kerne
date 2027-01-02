@@ -174,6 +174,11 @@ export interface Ui {
    * given first, by their hashes; after a new scene with `fresh`. Resolves as openUrl does once its scene shows, at
    * once where the edit runs nothing.
    */
+  /**
+   * Where the viewer runs its own pipeline: settles once the page has joined its server's session (edits can't be
+   * sent before).
+   */
+  joined?: Promise<void>;
   replayEdit?(edits: TreeEdit[], fresh: boolean, sources: { sha256: string; read(): Promise<Uint8Array> }[]):
     Promise<Record<string, unknown>>;
   /**
@@ -1834,6 +1839,9 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         // (The system's clipboard too, where the page may write it: the lines are the text language's.)
         void navigator.clipboard?.writeText(lines).catch(() => {});
       },
+      // (At the root: what a scene with no node to ask it on has.)
+      own: () => [{ key: 'opSubAssembly', label: 'New Sub-assembly...', divider: true,
+        action: () => newSubAssembly('') }],
     });
     viewer.onRan = (ran) => {
       ranOutcomes = ran;
@@ -2412,14 +2420,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         if (to && to !== of) make({ type: 'retarget', node, to });
       }) },
       // (Inside an assembly; beside a part. Its dialog's Under says where, and takes another.)
-      { key: 'opSubAssembly', label: 'New Sub-assembly...', action: () => void askPlacement({ key: 'opSubAssembly',
-        title: 'New sub-assembly', start: NO_PLACEMENT, under: (n.kind === 'assembly' ? of : names.under) ?? '',
-        name: 'Sub-assembly' }).then((a) => {
-        if (!a) return;
-        const r = subAssemblyText(a.name, a.under, a.at, freeIds(2));
-        if ('at' in r) say(`not an operation as given: ${r.at}`, true);
-        else editTree([{ op: 'insert', text: r.text }]);
-      }) },
+      { key: 'opSubAssembly', label: 'New Sub-assembly...',
+        action: () => newSubAssembly((n.kind === 'assembly' ? of : names.under) ?? '') },
       { key: 'opStretch', label: 'Stretch...', disabled: n.kind !== 'part' || !of,
         action: () => void askStretch(`Stretch ${n.name}`).then((a) => {
           if (a) make({ type: 'stretch', part: of!, ...(a.mirror ? { mirror: a.mirror } : {}),
@@ -2427,6 +2429,16 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         }) },
     ] }];
   };
+  /** New Sub-assembly...: its name and place asked, `under` the component its dialog starts at (empty: the root). */
+  function newSubAssembly(under: string): void {
+    void askPlacement({ key: 'opSubAssembly', title: 'New sub-assembly', start: NO_PLACEMENT, under,
+      name: 'Sub-assembly' }).then((a) => {
+      if (!a) return;
+      const r = subAssemblyText(a.name, a.under, a.at, freeIds(2));
+      if ('at' in r) say(`not an operation as given: ${r.at}`, true);
+      else editTree([{ op: 'insert', text: r.text }]);
+    });
+  }
   const nodeMenu = (id: number, x: number, y: number, header = false, pick?: () => void, selection = false) => {
     const nodes = viewer.nodes, graph = viewer.graph;
     if (!nodes) return;
@@ -3356,7 +3368,7 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     details: (meshes = false) => (viewer.nodes ? details(viewer.nodes, selected, causes(), viewer.graph?.sources,
       'Selected', meshes) : []),
     openUrl,
-    ...(alone ? { scenes, replayEdit, optree: { rows: () => optreePanel!.shown(), edit: editTree,
+    ...(alone ? { scenes, replayEdit, joined: hasJoined, optree: { rows: () => optreePanel!.shown(), edit: editTree,
       select: (ids: readonly string[]) => optreePanel!.select(ids), selected: () => optreePanel!.selected(),
       menu: (row?: number) => optreePanel!.menuItems(row) } } : {}),
     openFiles: async (files, read, subtree) => (await openFiles(files, read, subtree)) ?? { error: 'no files' },

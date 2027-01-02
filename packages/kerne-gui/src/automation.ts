@@ -82,7 +82,10 @@ export interface CadViewer {
   scenes?: Ui['scenes'];
   /** The optree pane, where the viewer runs its own pipeline: its rows, edits, selection and menus (Ui's `optree`). */
   optree?: Ui['optree'];
-  /** Settles once the start (?model= and the view in the address) is done. */
+  /**
+   * Settles once the start (?model= and the view in the address) is done, and, where the viewer runs its own
+   * pipeline, the page has joined its server's session.
+   */
   readonly ready: Promise<void>;
   /** Opens a model by URL; resolves with its report once it's loaded (STEP: every part meshed), rejects if not. */
   load(url: string): Promise<Record<string, unknown>>;
@@ -345,6 +348,7 @@ export function buildAutomation(viewer: Viewer, ui: Ui, location: Location): Cad
   const start = async () => {
     try {
       await opening();
+      await ui.joined;
     } finally {
       starting = false;
       if (reopenAfter !== undefined) void reopen(ui, reopenAfter);

@@ -29,6 +29,8 @@ export interface OptreeBinding {
   /** What was cut or copied last, as lines; and lines kept for a paste. */
   clip(): string;
   setClip(lines: string): void;
+  /** The pane's own actions after Paste, shown in its menu where no row is asked (what a scene with nothing has). */
+  own?(): MenuEntry[];
 }
 
 /** How far a pointer moves (px) before a press on a row is a drag of it. */
@@ -281,7 +283,7 @@ export class OptreePanel {
     if (item && 'action' in item && !item.disabled) item.action();
   };
 
-  /** The actions on a row (and the selection it is of), or with no row the pane's own (Paste). */
+  /** The actions on a row (and the selection it is of), or with no row the pane's own (Paste, the binding's). */
   menuItems(row: number | undefined): MenuEntry[] {
     const r = row === undefined ? undefined : this.rows[row];
     const tree = this.binding.tree();
@@ -317,6 +319,7 @@ export class OptreePanel {
       } },
       { label: 'Ungroup', key: 'ungroup', disabled: one?.kind !== 'group',
         action: () => this.binding.edit([{ op: 'ungroup', id: one!.id }]) },
+      ...(node ? [] : this.binding.own?.() ?? []),
     ];
   }
 

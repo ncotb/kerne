@@ -16678,6 +16678,37 @@ await check('optree pane menu and keys', async () => {
 // A recording of the viewer as its own server's client: imports and edits recorded as edits (no loads), an import's
 // with the file it read by its hash (taken here), a new scene and a saved scene's load as scenes; replayed from an
 // empty scene with the files given again, every step applied, nothing diverging, the scene as it was.
+// A scene with nothing in it: the pane's own menu (no row asked) has New Sub-assembly..., which makes a group of a
+// component and its placement at the root, the scene then one empty assembly of the name given; a row's menu hasn't
+// the item.
+await check('optree sub-assembly in an empty scene', async () => {
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    const own = cadViewer.optree.menu().map((i) => i.key);
+    cadViewer.optree.menu().find((i) => i.key === 'opSubAssembly').action();
+    let d;
+    for (let t = 0; t < 100 && !d; t++) {
+      d = document.querySelector('dialog[data-key=opSubAssembly]');
+      if (!d) await new Promise((res) => setTimeout(res, 50));
+    }
+    const name = [...d.querySelectorAll('.lil-gui .controller')]
+      .find((c) => c.querySelector('.name')?.textContent === 'Name').querySelector('input');
+    name.value = 'Frame';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    d.querySelector('button.primary').click();
+    await settled();
+    const rows = cadViewer.optree.rows();
+    return { own, rows: rows.map((r) => [r.kind, r.state, r.depth, r.text]),
+      nodes: cadViewer.nodes().map((n) => [n.name, n.kind]), row: cadViewer.optree.menu(0).map((i) => i.key) };
+  })()`)).after as { own: string[]; rows: [string, string, number, string][]; nodes: [string, string][];
+    row: string[] };
+  expect(r.own.includes('paste') && r.own.includes('opSubAssembly') && !r.row.includes('opSubAssembly'),
+    `the menus: ${JSON.stringify([r.own, r.row])}`);
+  expect(JSON.stringify(r.rows.map((x) => x.slice(0, 3))) === JSON.stringify([['group', 'ran', 0],
+    ['operation', 'ran', 1], ['operation', 'ran', 1], ['bar', 'ran', 0]]) && r.rows[0]![3] === 'Frame',
+  `the rows: ${JSON.stringify(r.rows)}`);
+  expect(JSON.stringify(r.nodes) === '[["Frame","assembly"]]', `the scene: ${JSON.stringify(r.nodes)}`);
+});
 // The optree pane's rows dragged by pointer: one to another place; the bar, which leaves what's after it not run; two
 // selected and apart, by one of them, together in the tree's order; one into a group, by the group's row's middle; a
 // press released a little off where it began is no drag.
