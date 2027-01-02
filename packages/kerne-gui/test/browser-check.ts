@@ -16184,7 +16184,8 @@ if (staticServer) {
       'PDFs in the build');
     expect(fs.existsSync(path.join(dist, 'version.json')), 'no version.json');
     const code = (f: string) => fs.readFileSync(path.join(dist, 'assets', f), 'utf8');
-    const entries = assets.filter((f) => /^(index|model-worker|tess-worker|edge-worker)-.*\.js$/.test(f));
+    const entries = assets.filter((f) => /^(index|model-worker|tess-worker|edge-worker|pipeline-host-worker)-.*\.js$/
+      .test(f));
     const shimmed = entries.map((f) => {
       // (Where it's called: its function's declaration, then the call.)
       const c = code(f), m = /\.dispose\?\?=Symbol\.for\(.Symbol\.dispose.\)[^}]*\}[\w$]+\(Symbol\)/.exec(c);
@@ -16193,7 +16194,7 @@ if (staticServer) {
         Infinity);
       return { f, shim, first, imports: /^import[ {]/m.test(c) };
     });
-    expect(entries.length === 4 && shimmed.every((x) => x.shim >= 0 && x.shim < x.first && !x.imports),
+    expect(entries.length === 5 && shimmed.every((x) => x.shim >= 0 && x.shim < x.first && !x.imports),
       `the dispose symbols first: ${JSON.stringify(shimmed)}`);
     const unshimmed = assets.filter((f) => f.endsWith('.js') && !entries.includes(f)
       && code(f).includes('[Symbol.dispose]'));
