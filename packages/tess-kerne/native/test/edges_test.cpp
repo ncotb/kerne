@@ -1331,6 +1331,56 @@ TEST_CASE("rings cut into edges: the approach and the crossing samples, nothing 
   CHECK_EQ(eb.edge(pe).t.size(), pt.size() - (pt.size() / 2 - 1));
 }
 
+TEST_CASE("a shrunk ring's crossing keeps its own (u, v) (ringCutAtTolerance's edge over the pole, cut from its "
+  "vertex 0.15 past the pole at 0.5 from it on the far side, then at 0.2, within the tolerance: the ring shrunk to it, "
+  "its one sample there on the sphere at its point, its parameter among the edge's crossings)") {
+  // The first cut leaves a ring from the vertex over the pole to the edge's point 0.5 from it; the second, from the
+  // same approach, crosses inside it and shrinks it, the new crossing more than the refinement floor (the tolerance,
+  // 0.2) from both of the ring's ends, as the shrink needs. Within the tolerance of the pole, a sample not known as a
+  // crossing (EdgeSamples::crossings) takes a neighbour's free coordinate: on this meridian the same u, so the
+  // crossings themselves are checked too.
+  cadgeom::Model m = load("ringCutAtTolerance");
+  REQUIRE(m.ok());
+  EdgeOptions o;
+  o.deflection = 0.2;
+  EdgeMesh em(m, o);
+  const int e = 0;  // (up the meridian from colatitude 0.3, t = 0 there, over the pole at t = 0.3 to the vertex)
+  const double R = 10, tp = 0.3, tv = em.edge(e).t.back();
+  const Vec3 pole{0, 0, R};
+  // (The edge's parameter before the pole where it is r from it, by bisection: it nears the pole monotonically.)
+  auto at = [&](double r) {
+    double lo = 0, hi = tp;
+    for (int k = 0; k < 100; k++) {
+      const double mid = 0.5 * (lo + hi);
+      (cadgeom::norm(em.point(e, mid) - pole) > r ? lo : hi) = mid;
+    }
+    return 0.5 * (lo + hi);
+  };
+  const double c1 = at(0.5), c2 = at(0.2);
+  REQUIRE(em.cutRings({{e, tv, c1, true}}) == cadgeom::Status::ok);
+  REQUIRE(em.edge(e).rings.size() == 1u);
+  REQUIRE(em.cutRings({{e, tv, c2, true}}) == cadgeom::Status::ok);
+  REQUIRE(em.edge(e).rings.size() == 1u);
+  CHECK(std::fabs(em.edge(e).rings[0].lo - c2) <= 1e-12);
+  const std::vector<double>& crossings = em.edge(e).crossings;
+  CHECK(std::find_if(crossings.begin(), crossings.end(), [&](double t) { return std::fabs(t - c2) <= 1e-12; }) !=
+    crossings.end());
+  // (The sphere at the sample's (u, v) within 0.01 of its point: a projected p-curve's accuracy, 0.05 x the
+  // deflection, kMeshTolerance; and the sample in the use once.)
+  int found = 0;
+  const CoedgeSamples& cs = em.coedge(0);
+  for (size_t i = 0; i < cs.uv.size(); i++) {
+    if (std::fabs(em.edge(e).t[cs.index[i]] - c2) > 1e-12) continue;
+    found++;
+    const double u = cs.uv[i].x, v = cs.uv[i].y;
+    const Vec3 S{R * std::cos(v) * std::cos(u), R * std::cos(v) * std::sin(u), R * std::sin(v)};
+    const double off = cadgeom::norm(S - em.edge(e).points[cs.index[i]]);
+    if (off > 0.01) std::printf("  the shrunk ring's crossing at (%g, %g), %g off its point\n", u, v, off);
+    CHECK(off <= 0.01);
+  }
+  if (found != 1) std::printf("  the shrunk ring's crossing in its use %d times\n", found);
+  CHECK_EQ(found, 1);
+}
 TEST_CASE("a use's p-curve checked between its samples against its edge's curve: ends alone, a span's quarter") {
   // wrongEndPcurve's bottom p-curve runs to (0.5, 0.3), not (1, 0): off its line by far more than 100 x the tolerance
   // at its span's quarters and middle (it has no inside sample), so the use is placed by inversion, the square's

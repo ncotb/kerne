@@ -61,6 +61,15 @@ std::unique_ptr<Surface> closedSurface(const Model& m, const Tolerances& tols, i
 namespace {
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
+
+/** Whether t is one of es's ring crossings (EdgeSamples::crossings: a few an edge, two a pole it passes). */
+bool ringCrossing(const EdgeSamples& es, double t) {
+  return std::find(es.crossings.begin(), es.crossings.end(), t) != es.crossings.end();
+}
+/** t taken into es's ring crossings, once. */
+void addCrossing(EdgeSamples& es, double t) {
+  if (!ringCrossing(es, t)) es.crossings.push_back(t);
+}
 /** Refinement's limits: levels of subdivision, and samples per edge (a curve whose bounds never shrink). */
 constexpr int kMaxDepth = 60;
 constexpr size_t kMaxSamples = 1000000;
@@ -1960,6 +1969,10 @@ struct EdgeMesh::Impl {
     // from across it, half a turn round (LMP1's spindle tori), and its loop then winds round the period.
     if (s.fromPcurve && s.projected)
       for (int i = 0; i < n; i++) singular[i] = poleAt(C.face, E.s.points[s.index[i]]) >= 0;
+    // (Not a ring's crossing, within the tolerance of its pole where the ring's reach is: its (u, v) is its own foot's,
+    // which the inversion keeps, EdgeSamples::crossings.)
+    for (int i = 0; i < n; i++)
+      if (singular[i] && ringCrossing(E.s, E.s.t[s.index[i]])) singular[i] = 0;
     if (!s.fromPcurve || s.projected)
       for (int i = 0; i < n; i++) {
         if (!singular[i]) continue;
@@ -2023,7 +2036,7 @@ struct EdgeMesh::Impl {
       // (At the pole by the surface at its (u, v), as its foot is: an edge a little off its surface misses the pole.)
       int p = poleAt(C.face, E.s.points[s.index[i]]);
       if (p < 0) p = poleAt(C.face, surfaceAt(C.face, s.uv[i]));
-      if (p < 0 || s.index[i - 1] == s.index[i]) continue;
+      if (p < 0 || s.index[i - 1] == s.index[i] || ringCrossing(E.s, E.s.t[s.index[i]])) continue;
       int fr = F.sing[p].isoU ? 1 : 0, other = 1 - fr;
       double P = F.period[fr];
       if (!(P > 0)) continue;
@@ -4623,6 +4636,7 @@ Status EdgeMesh::cutRings(const std::vector<RingCut>& cuts) {
       const double b = I.insertSample(c.edge, c.crossing, floor);
       if (b == old.lo || b == old.hi) break;
       E.s.rings[k] = fromLo ? Range{old.lo, b} : Range{b, old.hi};
+      addCrossing(E.s, b);
       touched.insert(c.edge);
       shrunk = true;
     }
@@ -4647,6 +4661,7 @@ Status EdgeMesh::cutRings(const std::vector<RingCut>& cuts) {
     bool again = false;
     for (const Range& o : E.s.rings) again = again || (o.lo == g.lo && o.hi == g.hi);
     if (!again) E.s.rings.push_back(g);
+    addCrossing(E.s, b);
     touched.insert(c.edge);
   }
   for (int e : touched)

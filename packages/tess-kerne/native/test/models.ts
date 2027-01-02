@@ -481,6 +481,45 @@ export function lensWithinPole(): BrepBuilder {
 }
 
 /**
+ * A wedge at the north pole of a sphere of radius 10 under an uncertainty U (race-car #1063482's shape): up the
+ * meridian at u = 3 pi / 2 from colatitude 0.3, over the pole to a vertex 0.015 rad (0.15) past it on the u = pi / 2
+ * side; a great arc from there to colatitude 0.3 at u = 2.6; back along that parallel to the start. Meshed at a
+ * deflection of 0.2, the pole's ring has the floor's reach 0.2, past the vertex, and cuts both edges through it where
+ * they are 0.2 from the pole, within the tolerance U of it where U is at least that (race-car's cut lands at its
+ * tolerance 0.2 exactly; here, rounding puts it just past 0.2, so ringCutAtTolerance's U is 1e-7 over).
+ * Its area: the wedge between u = 2.6 and
+ * 3 pi / 2 down to colatitude 0.3, with the spherical triangle between the pole, the vertex and the arc's far end.
+ */
+export function ringCutAtTolerance(U = 0.2): BrepBuilder {
+  const b = new BrepBuilder({ uncertainty: U });
+  const R = 10, th = 0.3, u2 = 2.6, dl = 0.015;
+  const P1 = [0, -R * Math.sin(th), R * Math.cos(th)];
+  const P2 = [R * Math.sin(th) * Math.cos(u2), R * Math.sin(th) * Math.sin(u2), R * Math.cos(th)];
+  const V = [0, R * Math.sin(dl), R * Math.cos(dl)];
+  const unit = (a: number[]) => { const l = Math.hypot(a[0]!, a[1]!, a[2]!); return a.map((x) => x / l); };
+  const crossOf = (a: number[], c: number[]) => [a[1]! * c[2]! - a[2]! * c[1]!, a[2]! * c[0]! - a[0]! * c[2]!,
+    a[0]! * c[1]! - a[1]! * c[0]!];
+  // (A great arc from p to q, t = 0 at p: xDir p, axis p x q, so y = axis x xDir points towards q.)
+  const arc = (p: number[], q: number[]): [number, [number, number]] => {
+    const x = unit(p), y = unit(q);
+    const angle = Math.acos(Math.min(1, x[0]! * y[0]! + x[1]! * y[1]! + x[2]! * y[2]!));
+    return [b.addCurve({ kind: 'circle', position: { origin: [0, 0, 0], axis: unit(crossOf(x, y)), xDir: x },
+      radius: R }), [0, angle]];
+  };
+  const v1 = b.addVertex({ point: P1 }), v = b.addVertex({ point: V }), v2 = b.addVertex({ point: P2 });
+  const [ca, ra] = arc(P1, V), [cb, rb] = arc(V, P2);
+  const up = b.addEdge({ curve: ca, start: v1, end: v, sameSense: true, range: ra });
+  const across = b.addEdge({ curve: cb, start: v, end: v2, sameSense: true, range: rb });
+  const back = b.addEdge({ curve: b.addCurve({ kind: 'circle', position: { ...AXIS, origin: [0, 0, R * Math.cos(th)] },
+    radius: R * Math.sin(th) }), start: v2, end: v1, sameSense: true, range: [u2, 3 * Math.PI / 2] });
+  const face = b.addFace({ surface: b.addSurface({ kind: 'sphere', position: AXIS, radius: R }), sameSense: true,
+    loops: [{ kind: 'edge', bound: 'outer', sense: true, coedges: [{ edge: up, orientation: 'forward' },
+      { edge: across, orientation: 'forward' }, { edge: back, orientation: 'forward' }] }] });
+  sheet(b, face);
+  return b;
+}
+
+/**
  * A band 0.003 wide on a sphere of radius 4.5, between its equator and the parallel 0.003 above (bug27894's strips'
  * shape, about their own axis): at 0.1 mm its circles' chords bow further than the band is wide, so the triangles
  * across it, every corner on the boundary, are turned off the surface until the circles are sampled finer. Area
@@ -5150,6 +5189,7 @@ export const MODELS = { bsplineTrough: () => bsplineTrough(), sphereGrid: () => 
   tinyCap: () => capWithin(0.01), capWithinPole, lensWithinPole, narrowStrip: () => narrowStrip(),
   octantUnderTolerance: () => octantUnderTolerance(), octantBothPoles: () => octantUnderTolerance(0.004),
   octantOnePole: () => octantUnderTolerance(0.006),
+  ringCutAtTolerance: () => ringCutAtTolerance(0.2 + 1e-7), ringCutUnderTolerance: () => ringCutAtTolerance(0.25),
   narrowStripSmall: () => narrowStrip(0.05, 1e-3), uFold: () => uFold(), uFoldFlat: () => uFold(0),
   uFoldVertex: () => uFold(0, 0.25, 0.13),
   uFoldAway: () => uFold(-0.3), uFoldFar: () => uFold(-3), pcurveShifted, poleLunes, poleLens, curlBack, passBy,

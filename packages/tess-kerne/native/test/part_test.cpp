@@ -707,6 +707,77 @@ TEST_CASE("an octant of a sphere narrower than the part's tolerance, its loop ru
     CHECK(area <= pi / 2 * R * R);
   }
 }
+TEST_CASE("a ring's cut keeps its own (u, v) (ringCutAtTolerance, ringCutUnderTolerance: a vertex 0.15 from the "
+  "pole inside the ring of reach d = 0.2, both edges through it cut where they are 0.2 from it, the part's tolerance "
+  "just over 0.2 or 0.25): each cut's sample placed at its own point, no neighbour's u; the face meshed, fanned at "
+  "its pole, no triangle folded or facing in but the up edge's own sliver, its area the wedge's and the triangle's") {
+  // The cut's point is within the tolerance of the pole; given the free coordinate of the sample beside it, as a point
+  // at the pole takes, the ring's chain runs from that u to the cut's own (race-car #1063482 at coarse: two fans
+  // over one row crossing, the face refused; here the wrong u lies between the two, the face meshed short of them).
+  // (The up edge's samples at 0.2, the pole and the vertex make one triangle in the meridian plane x = 0, edge-on to
+  // the sphere: the pole's fan over the edge's bend there, with the cut or without it; not this case's, the
+  // dev notes' backlog has it: a pole's fan closing over the bend of an edge through the pole.)
+  const double pi = std::acos(-1.0), R = 10, th = 0.3, u2 = 2.6, dl = 0.015;
+  // (Expected: the wedge between u2 and 3 pi / 2 down to colatitude th, and the spherical triangle between the pole,
+  // the vertex and the arc's far end, by its excess: tan(E / 2) = |a . (b x c)| / (1 + a . b + b . c + c . a).)
+  const Vec3 a{0, 0, 1}, v{0, std::sin(dl), std::cos(dl)},
+    c{std::sin(th) * std::cos(u2), std::sin(th) * std::sin(u2), std::cos(th)};
+  const double E = 2 * std::atan2(std::fabs(cadgeom::dot(a, cadgeom::cross(v, c))),
+    1 + cadgeom::dot(a, v) + cadgeom::dot(v, c) + cadgeom::dot(c, a));
+  const double want = (3 * pi / 2 - u2) * R * R * (1 - std::cos(th)) + E * R * R;
+  for (const char* name : {"ringCutAtTolerance", "ringCutUnderTolerance"}) {
+    cadgeom::Model m = load(name);
+    REQUIRE(m.ok());
+    PartMesher pm(m, options(0.2, 0.26));
+    const FaceMesh& fm = pm.face(0);
+    if (fm.status != cadgeom::Status::ok) std::printf("  %s: %s\n", name, fm.cause.c_str());
+    CHECK(fm.status == cadgeom::Status::ok);
+    CHECK(!fm.triangles.empty());
+    CHECK(!fm.fannedUnderTolerance);
+    bool pole = false;
+    for (const Vec3& p : fm.points) pole = pole || cadgeom::norm(p - R * a) <= 1e-9;
+    CHECK(pole);
+    // (Each sample at the ring's reach, 0.2 from the pole, on either edge through the ring: the sphere at its (u, v)
+    // within 0.01 of its point, a projected p-curve's accuracy (0.05 x the deflection, kMeshTolerance); a neighbour's
+    // u puts it about 0.2 x the difference in u off, 0.125 here.)
+    int cut = 0, wrong = 0;
+    for (int c = 0; c < 2; c++) {
+      const CoedgeSamples& cs = pm.edges().coedge(c);
+      for (size_t i = 0; i < cs.uv.size(); i++) {
+        const Vec3 P = pm.edges().edge(c).points[cs.index[i]];
+        if (std::fabs(cadgeom::norm(P - R * a) - 0.2) > 1e-6) continue;
+        cut++;
+        const double u = cs.uv[i].x, v = cs.uv[i].y;
+        const Vec3 S{R * std::cos(v) * std::cos(u), R * std::cos(v) * std::sin(u), R * std::sin(v)};
+        if (cadgeom::norm(S - P) > 0.01) wrong++, std::printf("  %s: coedge %d's sample %zu at (%g, %g), %g off its "
+          "point (its u %g)\n", name, c, i, u, v, cadgeom::norm(S - P), std::atan2(P.y, P.x));
+      }
+    }
+    CHECK(cut >= 2);
+    CHECK_EQ(wrong, 0);
+    double area = 0;
+    int outward = 0, twice = 0, sliver = 0;
+    std::set<std::pair<int32_t, int32_t>> sides;
+    for (size_t t = 0; t + 2 < fm.triangles.size(); t += 3) {
+      const Vec3 p = fm.points[fm.triangles[t]], q = fm.points[fm.triangles[t + 1]], r = fm.points[fm.triangles[t + 2]];
+      const Vec3 g = cadgeom::cross(q - p, r - p), centre = (1.0 / 3) * (p + q + r);
+      area += 0.5 * cadgeom::norm(g);
+      if (cadgeom::dot(g, centre) > 0.5 * cadgeom::norm(g) * cadgeom::norm(centre)) outward++;
+      else if (std::fabs(p.x) <= 1e-9 && std::fabs(q.x) <= 1e-9 && std::fabs(r.x) <= 1e-9) sliver++;
+      for (int k = 0; k < 3; k++)
+        twice += !sides.insert({fm.triangles[t + k], fm.triangles[t + (k + 1) % 3]}).second;
+    }
+    const int n = static_cast<int>(fm.triangles.size() / 3);
+    if (outward + sliver != n || sliver > 1 || twice || !pole || !(area >= 0.9 * want && area <= (1 + 1e-9) * want))
+      std::printf("  %s: %d of %d outward, %d the up edge's sliver, %d sides used twice one way, pole %d, area %g of "
+        "%g\n", name, outward, n, sliver, twice, pole, area, want);
+    CHECK_EQ(outward + sliver, n);
+    CHECK(sliver <= 1);
+    CHECK_EQ(twice, 0);
+    CHECK(area >= 0.9 * want);
+    CHECK(area <= (1 + 1e-9) * want);
+  }
+}
 TEST_CASE("a face whose edge loops all lie within the tolerance of a pole: fanned (fanUnderTolerance), else "
   "invalidModel, and said so") {
   // capWithinPole: a cap of radius 0.2 at a pole under an uncertainty of 1, its circle on the pole line in (u, v):

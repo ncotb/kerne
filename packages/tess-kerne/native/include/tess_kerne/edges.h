@@ -184,6 +184,12 @@ struct EdgeSamples {
   /** The spans kept empty for poles' rings (EdgeMesh::cutRings): parameter ranges, low to high; split drops a point
    * inside one. */
   std::vector<cadgeom::Range> rings;
+  /**
+   * The parameters of the samples EdgeMesh::cutRings put where a ring crosses the edge: off the ring's pole
+   * by construction (at its reach, which can be the tolerance itself), so a coedge's (u, v) there is the sample's own,
+   * never the free coordinate the samples at a pole take from a neighbour.
+   */
+  std::vector<double> crossings;
 };
 
 /**
