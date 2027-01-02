@@ -86,7 +86,18 @@
       background: var(--panel-border); touch-action: none;
     }
     #optree-divider:hover { background: rgba(255, 154, 46, 0.5); }
-    #side.has-optree #tree { top: calc(var(--optree-h) + 5px); }
+    #side.has-optree #tree { top: calc(var(--optree-h) + 5px); bottom: var(--defs-h, 0px); }
+    /* The Definitions section under the scene tree (ui.ts): the definitions placed nowhere, where there are any. */
+    #definitions {
+      position: absolute; left: 0; right: 0; bottom: 0; max-height: 30%; overflow: auto;
+      border-top: 1px solid var(--panel-border); user-select: none; -webkit-user-select: none;
+    }
+    #definitions[hidden] { display: none; }
+    #definitions h3 { margin: 0; padding: 0 6px; font: inherit; font-weight: 600; color: var(--muted); }
+    .definition-row { display: flex; align-items: center; gap: 4px; height: 18px; padding-left: 6px;
+      white-space: nowrap; cursor: default; }
+    .definition-row:hover { background: var(--row-selected); }
+    body.tree-closed #definitions { visibility: hidden; }
     body.tree-closed #optree, body.tree-closed #optree-divider { visibility: hidden; }
     .optree { user-select: none; -webkit-user-select: none; }
     .optree:focus { outline: none; }

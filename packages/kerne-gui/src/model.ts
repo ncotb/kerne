@@ -520,6 +520,12 @@ export class NodeModel {
     return { ...(placement ? { placement } : {}), ...(definition ? { definition } : {}), ...(under ? { under } : {}) };
   }
 
+  /** A scene id's stable name, where the scene is an optree's (setNames) and an operation made that node. */
+  stableName(sceneId: number): string | undefined {
+    const ref = this.named?.refOf(sceneId);
+    return ref && printRef(ref);
+  }
+
   /** The node's key by stable names (setNames); undefined where a placement above it, or its own, has none. */
   private keyOf(id: number): string | undefined {
     const out: string[] = [];

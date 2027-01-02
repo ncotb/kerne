@@ -38,7 +38,7 @@ import { BACKEND_NAMES, defaultSettings, fallbackFor, knownBackends, MAX_DEFLECT
   TARGET_NAMES, timeoutFor, type TessellationSettings, importChanged, importChoicesOf } from './tessellation.ts';
 import { MAX_MIN_ANGLE_DEGREES } from '@ncotb/tess-kerne/options';
 import { ENCODING_NAMES, TEXT_ENCODINGS, type TextEncoding } from '@ncotb/step-import';
-import { nodeLabel, TreePanel } from './tree-panel.ts';
+import { ICONS, nodeLabel, TreePanel } from './tree-panel.ts';
 import { closePickList, showPickList } from './pick-list.ts';
 import { clientInfo, showClientInfo } from './client-info.ts';
 import { formatOf, INPUT_FORMATS } from './formats.ts';
@@ -48,7 +48,8 @@ import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type Impo
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askPlacement, askStretch } from './scene-op-dialog.ts';
-import { opLine, placementChoice, type SceneOp } from './scene-ops.ts';
+import { NO_PLACEMENT, opLine, placementChoice, type SceneOp } from './scene-ops.ts';
+import { unplacedDefinitions } from './definitions.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
   type SaveTarget, saveTarget, typedUrl, urlName, type Source } from './sources.ts';
@@ -2252,17 +2253,68 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
   // A node's menu (the tree's row's, or the view's for what was clicked: `header` then, the node as its row shows it).
   // With `selection`, the menu of the selection (the view's background clicked while something's selected), `id` one
   // of it: its items act on all of it, its header says how many.
+  // The Definitions section (the viewer alone), under the scene tree: the definitions placed nowhere, each with its
+  // menu on a click (Instantiate..., Rename..., Remove); drawn with each scene.
+  const definitionsPane = alone ? document.createElement('div') : undefined;
+  if (definitionsPane) {
+    definitionsPane.id = 'definitions';
+    definitionsPane.hidden = true;
+    treeElement.parentElement!.append(definitionsPane);
+  }
+  const definitionsShown = (nodes: NodeModel | undefined) => {
+    const pane = definitionsPane, side = treeElement.parentElement!;
+    if (!pane) return;
+    const list = nodes && viewer.graph ? unplacedDefinitions(viewer.graph.scene) : [];
+    const title = document.createElement('h3');
+    title.textContent = `Definitions (${list.length})`;
+    const rows = document.createDocumentFragment();
+    rows.append(title);
+    for (const d of list) {
+      const name = d.id === undefined ? undefined : nodes!.stableName(d.id);
+      const row = document.createElement('div');
+      row.className = 'definition-row';
+      row.dataset.name = name ?? '';
+      row.innerHTML = `<span class="tree-icon">${ICONS[d.kind === 'part' ? 'part' : 'assembly']}</span>`;
+      const label = document.createElement('span');
+      label.textContent = d.name || d.kind;
+      const id = document.createElement('span');
+      id.className = 'optree-id';
+      id.textContent = name ?? '';
+      row.append(label, id);
+      row.title = 'Placed nowhere: click for its actions';
+      const menu = (e: MouseEvent) => {
+        e.preventDefault();
+        if (name) showMenu(e.clientX, e.clientY, definitionItems(name, d.name || d.kind));
+      };
+      row.addEventListener('click', menu);
+      row.addEventListener('contextmenu', menu);
+      rows.append(row);
+    }
+    pane.replaceChildren(rows);
+    pane.hidden = !list.length;
+    side.style.setProperty('--defs-h', `${list.length ? pane.offsetHeight : 0}px`);
+  };
+  const operationMade = (op: SceneOp) => {
+    const r = opLine(op);
+    if ('at' in r) say(`not an operation as given: ${r.at}`, true);
+    else editTree([{ op: 'insert', text: r.line }]);
+  };
+  const definitionItems = (of: string, called: string): MenuEntry[] => [
+    { key: 'opInstantiate', label: 'Instantiate...', action: () => void askPlacement({ key: 'opInstantiate',
+      title: `Instantiate ${called}`, start: NO_PLACEMENT, under: '', name: '' }).then((a) => {
+      if (a) operationMade({ type: 'instantiate', of, under: a.under, at: a.at, name: a.name });
+    }) },
+    { key: 'opRename', label: 'Rename...', action: () => void askedText('opRename', 'Rename', 'Name', called)
+      .then((name) => { if (name && name !== called) operationMade({ type: 'rename', node: of, name }); }) },
+    { key: 'opRemove', label: 'Remove', action: () => operationMade({ type: 'remove', node: of }) },
+  ];
   // The actions that make operations (the viewer alone), on a placement's node whose names a run gave: each an
   // operation put in at the rollback bar, one that is no operation said instead.
   const operationItems = (nodes: NodeModel, id: number): MenuEntry[] => {
     const names = alone ? nodes.operationNames(id) : {}, node = names.placement;
     if (!node) return [];
     const n = nodes.nodes[id]!, matrix = n.object!.matrix.elements;
-    const make = (op: SceneOp) => {
-      const r = opLine(op);
-      if ('at' in r) say(`not an operation as given: ${r.at}`, true);
-      else editTree([{ op: 'insert', text: r.line }]);
-    };
+    const make = operationMade;
     const of = names.definition;
     return [{ key: 'operations', label: 'Operations', divider: true, items: [
       { key: 'opRename', label: 'Rename...', action: () => void askedText('opRename', 'Rename', 'Name', n.name)
@@ -2425,6 +2477,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     viewer.triangleEdges.select([]);
     zoomSelected.disable();
     panel = new TreePanel(treeElement, nodes);
+    // (Once the viewer has the model's graph, which it takes right after telling of the model.)
+    queueMicrotask(() => definitionsShown(nodes));
     panel.multi = () => selection.multi;
     panel.onSelect = (ids) => select(ids, 'tree');
     panel.onContextMenu = nodeMenu;
