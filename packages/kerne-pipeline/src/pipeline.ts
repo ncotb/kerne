@@ -31,12 +31,13 @@
 // stopped), and nothing is said for a work after its stop. Heavy work here (importing, finding edges) runs on the
 // host's thread, as it runs on the model worker's in the viewer: a server keeps its connections on another.
 
-import { type AppearanceEntry, applyFailing, boundScene, coded, copyStructure, type Diagnostic, type Mesh, type Part,
-  partInstances, RECORDS_VERSION, type Scene, sha256, type TessellatorInfo } from '@ncotb/cad-scene';
+import { type AppearanceEntry, applyFailing, boundScene, coded, copyStructure, type DetailEvidence, type Diagnostic,
+  type Mesh, type Part, partInstances, RECORDS_VERSION, type Scene, sha256, type TessellatorInfo }
+  from '@ncotb/cad-scene';
 import { BINARY_EXTENSION, type Blob as FileBlob, isFileProblem, PACKED_EXTENSION, TEXT_EXTENSION,
   writeContainer } from '@ncotb/kerne-file';
-import { type Anchor, anchorsOf, Executor, isProblem, leaves, type Names, type Operation, type Optree, refsIn,
-  type Runner, withAnchors }
+import { type Anchor, anchorMaker, anchorsOf, Executor, isProblem, leaves, type Names, type Operation, type Optree,
+  type Ref, refsIn, type Runner, withAnchors }
   from '@ncotb/kerne-optree';
 import { type Effect, type Json, type Outcome, type Override, type Pipeline, recordsOf, type WorkEvent,
   type WorkHost } from '@ncotb/kerne-session';
@@ -53,8 +54,10 @@ import { FILE_KINDS, type FileBytes, importSources, type Loaded, loadFile, saveF
 import { type FileNote, fileNote } from './file-codes.ts';
 import { FragmentError, type Fragment, Fragments, healRest, importKeys, importRunner, prepareImports }
   from './fragment.ts';
-import type { ImportParams } from './import-op.ts';
-import { type FragmentDetails, fragmentDetails, type HeldDetail } from './details.ts';
+import { decodeImport, type ImportParams } from './import-op.ts';
+import { anchoredDetails, type FragmentDetails, fragmentDetails, fragmentEvidence, type HeldDetail,
+  type PartEvidence } from './details.ts';
+import { anchorPart, detailEvidenceOf, evidenceAnchor } from './detail-anchors.ts';
 import { anchorsToSave, splitKey } from './ledger.ts';
 import { type KeptPart, keepParams, MeshKeep } from './mesh-keep.ts';
 import { firstPaths, type PartOrigin, partOrigins, stretchNeeds, withSlots } from './optree-run.ts';
@@ -158,6 +161,19 @@ export interface PipelineOptions {
    */
   matchDetails?: (operation: string, earlier: Fragment, now: Fragment, held: readonly HeldDetail[]) =>
     Promise<FragmentDetails>;
+  /**
+   * The evidence a save's detail anchors keep of an import's held details, by part (its stable name; undefined for a
+   * part the fragment hasn't). By default fragmentEvidence, each part's job in the pool's workers (details.ts).
+   */
+  detailEvidence?: (operation: string, fragment: Fragment, held: readonly HeldDetail[]) =>
+    Promise<Map<string, PartEvidence | undefined>>;
+  /**
+   * What became of an import's held details when it was made from a loaded text's anchors (no binary) from other
+   * source bytes than the text's line named: from the evidence its detail anchors keep, by part. By default
+   * anchoredDetails, each part's job in the pool's workers (details.ts).
+   */
+  matchAnchored?: (operation: string, now: Fragment, held: readonly HeldDetail[],
+    evidence: ReadonlyMap<string, readonly DetailEvidence[]>) => Promise<FragmentDetails>;
 }
 
 /** What the pipeline holds as the page would: a copy of the scene, its parts' models, the parts with found edges. */
@@ -527,8 +543,12 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
    * An optree's state between works: the fragments its imports made and the store their parts are in (held until a
    * load), the meshes kept, the file loaded (its kept sources), the sources imports keep opened this session, the
    * imports given a fragment's copy last run (a checkpoint holds its parts), and the last run's names, geometry keys
-   * and scene blob; each import's fragment and source as the last `ran` said them (what keys' details are of); the
-   * anchors last read (a load's text) or written (a save's): the session's tree keeps no records.
+   * and scene blob; each import's fragment and source as the last `ran` said them (what keys' details are of, a
+   * loaded file's own fragments until then); the anchors last read (a load's text) or written (a save's): the
+   * session's tree keeps no records; for an import a loaded text named with no fragment, the source its line named
+   * (`anchorBasis`: its keys' details are that source's, to be found from the anchors where it is made from other
+   * bytes); the details the runs since found lost (`lostDetails`, a part's name and the detail), whose anchors a save
+   * keeps as they were.
    * `tree` whether the scene held is a run's (Mesh again runs the tree again) or an open's.
    */
   const st = { fragments: new Fragments(), store: new PartStore(), keep: new MeshKeep(),
@@ -536,7 +556,8 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     names: undefined as Names | undefined, keys: [] as (string | undefined)[],
     sceneBytes: undefined as Uint8Array | undefined, tree: false, params: undefined as string | undefined,
     build: undefined as string | undefined, carried: [] as FileBlob[], anchors: [] as Anchor[],
-    saidRan: new Map<string, { fragment: Fragment; source: string | undefined }>() };
+    saidRan: new Map<string, { fragment: Fragment; source: string | undefined }>(),
+    anchorBasis: new Map<string, string>(), lostDetails: new Set<string>() };
   let runner: Runner = () => undefined;
   const newExecutor = () => new Executor({ runners: { import: (op, c) => runner(op, c) } });
   let executor = newExecutor();
@@ -561,6 +582,17 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     st.carried = [];
     st.anchors = loaded ? anchorsOf(loaded.tree) : [];
     st.saidRan.clear();
+    st.anchorBasis.clear();
+    st.lostDetails.clear();
+    for (const { operation: op } of loaded ? leaves(loaded.tree.nodes) : []) {
+      if (op.type !== 'import') continue;
+      const f = st.fragments.latest(op.id);
+      if (f) { st.saidRan.set(op.id, { fragment: f, source: st.fragments.latestSource(op.id) }); continue; }
+      const p = decodeImport(op, loaded!.tree.version);
+      if (!isProblem(p) && st.anchors.some((a) => a.at !== undefined && anchorMaker(a) === op.id)) {
+        st.anchorBasis.set(op.id, p.source.sha256);
+      }
+    }
     executor = newExecutor();
   }
 
@@ -574,8 +606,9 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
    * the holder for the jobs where they're lent, and lent again after.
    */
   async function detailRewrites(host: WorkHost, tree: Optree, pool: Pick<KernePoolBase, 'run'>, params: string):
-    Promise<{ rewrites: [string, string, string][]; reports: Map<string, FragmentDetails['report']> }> {
-    const reports = new Map<string, FragmentDetails['report']>();
+    Promise<{ rewrites: [string, string, string][]; reports: Map<string, FragmentDetails['report']>;
+      said: Map<string, Diagnostic[]> }> {
+    const reports = new Map<string, FragmentDetails['report']>(), said = new Map<string, Diagnostic[]>();
     const heldBy = new Map<string, HeldDetail[]>(), seen = new Set<string>();
     for (const key of [...host.shared.overrides.keys(), ...host.shared.selection]) {
       const { names, detail } = splitKey(key), last = names[names.length - 1];
@@ -587,7 +620,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       if (list) list.push({ part, number: last.number, detail });
       else heldBy.set(last.operation, [{ part, number: last.number, detail }]);
     }
-    if (!heldBy.size) return { rewrites: [], reports };
+    if (!heldBy.size) return { rewrites: [], reports, said };
     const borrowed = new Set<Mesh>();
     const meshOf = (key: string) => {
       const m = st.keep.get(key, params)?.mesh;
@@ -599,12 +632,22 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     try {
       for (const { operation: { id: op, type }, runs } of leaves(tree.nodes)) {
         const was = type === 'import' && runs ? st.saidRan.get(op) : undefined, held = heldBy.get(op);
-        if (!was || !held) continue;
+        const basis = type === 'import' && runs && !was ? st.anchorBasis.get(op) : undefined;
+        if ((!was && basis === undefined) || !held) continue;
         const now = st.fragments.latest(op);
-        if (!now || now === was.fragment || st.fragments.latestSource(op) === was.source) continue;
-        const r = opts.matchDetails ? await opts.matchDetails(op, was.fragment, now, held)
-          : await fragmentDetails(was.fragment, now, held, { store: st.store, meshOf, pool, limits,
-            module: TIDY_MODULE });
+        if (!now || now === was?.fragment || st.fragments.latestSource(op) === (was ? was.source : basis)) continue;
+        let r: FragmentDetails;
+        if (was) {
+          r = opts.matchDetails ? await opts.matchDetails(op, was.fragment, now, held)
+            : await fragmentDetails(was.fragment, now, held, { store: st.store, meshOf, pool, limits,
+              module: TIDY_MODULE });
+        } else {
+          // (Made from a loaded text's anchors: its details found from the evidence they keep; a bad one said.)
+          const { evidence, bad } = detailEvidenceOf(op, st.anchors);
+          if (bad.length) said.set(op, bad.map((x) => coded('warning', 'import.badAnchor', { operation: op, ...x })));
+          r = opts.matchAnchored ? await opts.matchAnchored(op, now, held, evidence)
+            : await anchoredDetails(now, held, evidence, { store: st.store, pool, limits, module: TIDY_MODULE });
+        }
         if (r.report.length) reports.set(op, r.report);
         for (const t of r.moved) if (t[2] !== '' && t[2] !== t[1] && seen.has(`${t[0]}\u0000${t[1]}`)) out.push(t);
       }
@@ -613,7 +656,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     }
     out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
     return { rewrites: out.filter((t, i) => i === 0 || t[0] !== out[i - 1]![0] || t[1] !== out[i - 1]![1]),
-      reports };
+      reports, said };
   }
 
   /** What an import whose fragment couldn't be made says (import.failed), its error's code where it has one. */
@@ -740,16 +783,20 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       }
       st.names = result.names;
       const ran: WorkEvent = { type: 'ran' };
-      const { rewrites, reports } = await detailRewrites(host, tree, pool, params);
+      const { rewrites, reports, said } = await detailRewrites(host, tree, pool, params);
       if (cancelled()) return 'cancelled';
       if (rewrites.length) ran.rewrites = rewrites;
       for (const o of result.outcomes) {
         const r = reports.get(o.operation);
         if (r) o.details = r;
+        for (const d of said.get(o.operation) ?? []) o.diagnostics.push(d);
+        for (const rep of r ?? []) for (const l of rep.lost) st.lostDetails.add(`${rep.part}\u0000${l}`);
       }
       for (const { operation: op, runs } of leaves(tree.nodes)) {
         const f = op.type === 'import' && runs ? st.fragments.latest(op.id) : undefined;
-        if (f) st.saidRan.set(op.id, { fragment: f, source: st.fragments.latestSource(op.id) });
+        if (!f) continue;
+        st.saidRan.set(op.id, { fragment: f, source: st.fragments.latestSource(op.id) });
+        st.anchorBasis.delete(op.id);
       }
       s.sayRaw(ran, [{ bytes: encodeBlob(result.outcomes), kind: 'outcomes' },
         { bytes: encodeBlob([...result.names.entries()].map(([op, m]) => [op, m.offset, m.limit])), kind: 'names' },
@@ -788,11 +835,11 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
         s.emit(ev);
       };
       const plain = scene.parts.flatMap((p, i) => (!p.brep && !held.has(i) && p.meshesFromFile?.length ? [i] : []));
-      const said = plain.length ? await chooseFiles(scene, settings, workersFor(settings), tessellation, emit,
+      const chosen = plain.length ? await chooseFiles(scene, settings, workersFor(settings), tessellation, emit,
         cancelled, detectionOf(host), true, plain) : [];
       if (cancelled()) return 'cancelled';
       await meshModelIn(scene, { ...settings, heal: false }, workersFor(settings), tessellation, emit,
-        cancelled, Promise.resolve(), detectionOf(host), said, new Set(), partsLackingMesh(scene, slot));
+        cancelled, Promise.resolve(), detectionOf(host), chosen, new Set(), partsLackingMesh(scene, slot));
     } finally {
       await s.flush();
     }
@@ -906,8 +953,10 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     const tree = host.shared.optree, comment = commentOf(tree);
     // (The anchors of what the tree, the overrides and the selection name, so the text alone gives the names back.)
     const withRecords = { ...tree, records: recordsOf(host.shared.overrides) };
-    const anchors = anchorsToSave(withRecords, [...host.shared.overrides.keys(), ...host.shared.selection],
-      st.fragments, st.anchors);
+    const keys = [...host.shared.overrides.keys(), ...host.shared.selection];
+    const anchors = [...anchorsToSave(withRecords, keys, st.fragments, st.anchors),
+      ...await detailAnchorsToSave(host, tree, keys)];
+    if (cancelled()) return { outcome: 'cancelled' };
     const toSave = withAnchors(withRecords, anchors);
     const saved = await saveFile(toSave, st.fragments, st.store,
       { source: (h) => st.loaded?.source(h) ?? st.sources.get(h), ...(comment ? { comment } : {}) });
@@ -944,6 +993,77 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     st.anchors = anchors;
     host.say({ type: 'saved', ...(request.file !== undefined ? { file: request.file } : {}) });
     return { outcome: 'done', detail };
+  }
+
+  /**
+   * The detail anchors a save writes (detail-anchors.ts), for each import whose latest fragment is at hand: for each
+   * (part, detail) `keys` hold below it, the evidence of its detail in that fragment (a held edge's faces with it),
+   * each part's written in a pool job; where there is none to write (the part or the row isn't there, its job failed,
+   * or the detail was found lost since: its id no longer says what the key meant), its anchors as they were. Keys in
+   * their sorted order; a part's anchors under the names of its first key. Imports with no fragment at hand keep
+   * theirs through anchorsToSave.
+   */
+  async function detailAnchorsToSave(host: WorkHost, tree: Optree, keys: Iterable<string>): Promise<Anchor[]> {
+    const byOp = new Map<string, { names: Ref[]; held: HeldDetail }[]>(), seen = new Set<string>();
+    for (const key of [...new Set(keys)].sort()) {
+      const { names, detail } = splitKey(key), last = names[names.length - 1];
+      if (!last || !detail) continue;
+      const part = `${last.operation}.${last.number}`;
+      if (seen.has(`${part}\u0000${detail}`)) continue;
+      seen.add(`${part}\u0000${detail}`);
+      const l = byOp.get(last.operation), x = { names, held: { part, number: last.number, detail } };
+      if (l) l.push(x);
+      else byOp.set(last.operation, [x]);
+    }
+    for (const k of [...st.lostDetails]) if (!seen.has(k)) st.lostDetails.delete(k);
+    if (!byOp.size) return [];
+    let pool: Pick<KernePoolBase, 'run'> | undefined;
+    const limits = { timeoutMs: DEFAULT_TIMEOUT_MS, cpuTimeoutMs: DEFAULT_TIMEOUT_MS };
+    const out: Anchor[] = [], written = new Set<string>();
+    const push = (a: Anchor) => {
+      const k = `${anchorPart(a)}\u0000${a.at}`;
+      if (!written.has(k)) written.add(k), out.push(a);
+    };
+    for (const { operation: op } of leaves(tree.nodes)) {
+      const f = op.type === 'import' ? st.fragments.latest(op.id) : undefined, held = f && byOp.get(op.id);
+      if (!f || !held) continue;
+      const earlier = new Map<string, Anchor>();
+      for (const a of st.anchors) if (a.at !== undefined && anchorMaker(a) === op.id) {
+        earlier.set(`${anchorPart(a)}\u0000${a.at}`, a);
+      }
+      const fresh = held.filter((x) => !st.lostDetails.has(`${x.held.part}\u0000${x.held.detail}`));
+      let evidence = new Map<string, PartEvidence | undefined>();
+      if (fresh.length) {
+        if (opts.detailEvidence) evidence = await opts.detailEvidence(op.id, f, fresh.map((x) => x.held));
+        else {
+          if (!pool) {
+            const now = settingsOf(host);
+            pool = (await tessellation.get(now, workersFor(now))).pool;
+          }
+          evidence = await fragmentEvidence(f, fresh.map((x) => x.held), { store: st.store, pool, limits,
+            module: TIDY_MODULE });
+        }
+      }
+      const namesOf = new Map<string, Ref[]>();
+      for (const x of held) if (!namesOf.has(x.held.part)) namesOf.set(x.held.part, x.names);
+      const got = new Set<string>();
+      for (const [part, r] of evidence) {
+        if (!r || 'failed' in r) continue;
+        for (const e of r.evidence) push(evidenceAnchor(namesOf.get(part)!, e)), got.add(`${part}\u0000${e.detail}`);
+      }
+      // (Those with nothing fresh keep theirs as they were, and an edge's its faces' too.)
+      for (const x of held) {
+        const k = `${x.held.part}\u0000${x.held.detail}`, a = got.has(k) ? undefined : earlier.get(k);
+        if (!a) continue;
+        push(a);
+        const fs = a.values.find((v) => v[0] === 'fs')?.[1];
+        for (const s of fs?.kind === 'list' ? fs.items : []) {
+          const support = s.kind === 'list' ? undefined : earlier.get(`${x.held.part}\u0000${s.text}`);
+          if (support) push(support);
+        }
+      }
+    }
+    return out;
   }
 
   /** A saved line's comment: the first tree path of each node it names, by the last run's names and scene. */

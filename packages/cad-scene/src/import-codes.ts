@@ -205,6 +205,12 @@ export interface ImportDiagnosticData {
    */
   'import.failed': { operation: string; error: string; code?: string };
   /**
+   * An optree's anchor of a detail below a part (kerne-pipeline's detail anchors) whose value `key` is missing or not
+   * of its kind: the detail found as one no anchor keeps (unanchored). `part` the part's stable name, `detail` the
+   * anchor's `at`.
+   */
+  'import.badAnchor': { operation: string; part: string; detail: string; key: string };
+  /**
    * Placements mirrored, scaled or sheared, `placements` of them, their stretches baked into `parts` copies of parts
    * and `components` of components (rigid.ts).
    */
@@ -444,6 +450,8 @@ export const IMPORT_MESSAGES: { readonly [C in keyof ImportDiagnosticData]: (dat
     'import.namesUnmatched': ({ names }) => `no part or component named ${names.map((n) => JSON.stringify(n))
       .join(', ')} to take`,
     'import.failed': ({ operation, error }) => `import ${operation} couldn't be made: ${error}`,
+    'import.badAnchor': ({ operation, part, detail, key }) => `import ${operation}: the anchor of ${part} ${detail} `
+      + `has a bad ${key}; the detail is taken as unanchored`,
     'import.stretchesBaked': ({ placements, parts, components }) => `${placements} placements mirrored, scaled or `
       + `sheared: their stretches baked into ${parts} copies of parts and ${components} of components`,
     'import.brepNotStretched': () => 'placed sheared or scaled unevenly, which its B-rep can\'t hold exactly: its '

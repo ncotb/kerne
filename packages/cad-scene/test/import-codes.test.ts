@@ -78,6 +78,8 @@ const WORDS: { [C in keyof ImportDiagnosticData]: [ImportDiagnosticData[C], stri
   ],
   'import.namesUnmatched': [[{ names: ['bolt', 'a b'] }, 'no part or component named "bolt", "a b" to take']],
   'import.failed': [[{ operation: 'a3', error: 'no pool', code: 'noPool' }, 'import a3 couldn\'t be made: no pool']],
+  'import.badAnchor': [[{ operation: 'a1', part: 'a1.9', detail: 'faces/face#12', key: 'tol' },
+    'import a1: the anchor of a1.9 faces/face#12 has a bad tol; the detail is taken as unanchored']],
   'import.emptyAssemblies': [[{ count: 1, ids: [] }, 'an empty assembly (nothing drawn beneath) left out'],
     [{ count: 2, ids: [4, 9] }, '2 empty assemblies (nothing drawn beneath) left out (#4, #9)'],
     [{ count: 3, ids: [] }, '3 empty assemblies (nothing drawn beneath) left out']],

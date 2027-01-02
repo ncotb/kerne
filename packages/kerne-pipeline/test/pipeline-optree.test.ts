@@ -12,7 +12,8 @@ import { isRefused, type WorkEvent, type WorkHost } from '@ncotb/kerne-session';
 import { cube } from '../../cad-brep/test/models.ts';
 import { decodeBlob } from '../src/blobs.ts';
 import { DecodeError, decodeWorkEvent } from '../src/client-events.ts';
-import type { HeldDetail } from '../src/details.ts';
+import type { DetailEvidence, DetailEvidenceOutput } from '@ncotb/cad-scene';
+import type { FragmentDetails, HeldDetail, PartEvidence } from '../src/details.ts';
 import { DEFAULT_EXPORT } from '../src/export-formats.ts';
 import { exportModel } from '../src/export-model.ts';
 import { buildOf } from '../src/pipeline.ts';
@@ -532,4 +533,86 @@ test('ran.rewrites: the matcher\'s pairs an override or the selection holds, in 
     const [again] = await sv.send({ type: 'edit', edits: [{ op: 'insert', text: 'component a5 "c"\n' }] });
     assert.equal('rewrites' in sv.said.get(again!.work)!.find((e) => e.type === 'ran')!, false);
     assert.equal(calls, 1);
+  });
+
+test('detail anchors: a save keeps each held detail\'s evidence; a load without the binary whose import is made from '
+  + 'other bytes finds the details from it', async () => {
+    const evidenceAsked: string[][] = [];
+    const detailEvidence = async (_op: string, _f: unknown, held: readonly HeldDetail[]) => {
+      evidenceAsked.push(held.map((h) => `${h.part} ${h.detail}`));
+      const out = new Map<string, PartEvidence | undefined>();
+      for (const h of held) {
+        const r = out.get(h.part) as DetailEvidenceOutput | undefined ?? { evidence: [], missing: [], work: 0 };
+        if (h.detail === 'faces/face#99') r.missing.push(h.detail);
+        else r.evidence.push({ detail: h.detail, tol: 0.001, surf: 'plane', vs: [0, 0.5, 1e-7], sh: 'ab' });
+        out.set(h.part, r);
+      }
+      return out;
+    };
+    const { sv, sources, u, hu } = await remade({ detailEvidence });
+    await sv.send({ type: 'select', mode: 'set', paths: ['a1.9/faces/face#12', 'a1.9/faces/face#99', 'a1.9'] });
+    await sv.send({ type: 'appearance', changes: [['a1.6/a1.8/edges/edge#3', { hidden: true }]] });
+    const [saved] = await sv.send({ type: 'save', request: { name: 'n', form: 'pair' } });
+    assert.equal(saved!.outcome, 'done', JSON.stringify(saved!.detail));
+    const text = new TextDecoder().decode(sv.blobs.kept.get((saved!.detail as { blob: string }).blob)!.bytes);
+    // Asked of the held details in the keys' order; one anchor each with evidence, under its key's names.
+    assert.deepEqual(evidenceAsked, [['a1.8 edges/edge#3', 'a1.9 faces/face#12', 'a1.9 faces/face#99']]);
+    const below = anchorsOf(parseOptree(text).optree).filter((a) => a.at !== undefined);
+    assert.deepEqual(below.map((a) => [a.names.map((r) => `${r.operation}.${r.number}`), a.at]),
+      [[['a1.6', 'a1.8'], 'edges/edge#3'], [['a1.9'], 'faces/face#12']]);
+    assert.deepEqual(below[1]!.values.map(([k, v]) => [k, v.kind === 'list' ? v.items.map((x) => 'text' in x
+      ? x.text : '') : v.text]), [['tol', '0.001'], ['surf', 'plane'], ['sh', 'ab'], ['vs', ['0', '0.5', '1e-7']]]);
+    // Loaded alone where the line's source is gone, then made from other bytes: found from the anchors.
+    const anchoredAsked: { held: string[]; evidence: [string, string[]][] }[] = [];
+    let said: FragmentDetails = { moved: [['a1.9', 'faces/face#12', 'faces/face#30']], report: [] };
+    const matchAnchored = async (_op: string, _n: unknown, held: readonly HeldDetail[],
+      evidence: ReadonlyMap<string, readonly DetailEvidence[]>) => {
+      anchoredAsked.push({ held: held.map((h) => `${h.part} ${h.detail}`), evidence: [...evidence].map(([p, es]) =>
+        [p, es.map((e) => e.detail)]) });
+      return said;
+    };
+    const uOnly = new Map([[hu, u]]);
+    const alone = server(defaultSettings('medium'), { 'n.kops': new TextEncoder().encode(text) }, 0, undefined, false,
+      uOnly, '1', { matchAnchored, detailEvidence });
+    await alone.send({ type: 'load', file: { name: 'n.kops' } });
+    await alone.send({ type: 'select', mode: 'set', paths: ['a1.9/faces/face#12'] });
+    const [changed] = await alone.send({ type: 'edit', edits: [{ op: 'change',
+      text: `import a1 "u.stl" size=${u.length} sha256=${hu}` }] });
+    const ran = alone.said.get(changed!.work)!.find((e) => e.type === 'ran')!;
+    assert.deepEqual(ran.rewrites, [['a1.9', 'faces/face#12', 'faces/face#30']]);
+    // Held: the loaded override's edge and the selection's face.
+    assert.deepEqual(anchoredAsked, [{ held: ['a1.8 edges/edge#3', 'a1.9 faces/face#12'], evidence: [['a1.8',
+      ['edges/edge#3']],
+      ['a1.9', ['faces/face#12']]] }]);
+    // The source the line names at hand: no matching from anchors (the ids are that source's).
+    const withSource = server(defaultSettings('medium'), { 'n.kops': new TextEncoder().encode(text) }, 0, undefined,
+      false, sources, '1', { matchAnchored });
+    await withSource.send({ type: 'load', file: { name: 'n.kops' } });
+    await withSource.send({ type: 'select', mode: 'set', paths: ['a1.9/faces/face#12'] });
+    await withSource.send({ type: 'edit', edits: [{ op: 'insert', text: 'component a5 "c"\n' }] });
+    assert.equal(anchoredAsked.length, 1);
+    // A bad anchor: said with its key, its detail taken as unanchored (no evidence given for it).
+    said = { moved: [], report: [{ part: 'a1.9', lost: ['faces/face#12'], candidateAt: Int32Array.of(0, 1),
+      candidates: ['faces/face#31'], overlapSkipped: 0, ended: false, unanchored: 1 }] };
+    const bad = text.split('\n').map((l) => (l.includes('at="faces/face#12"') ? l.replace('tol=0.001', 'tol="x"')
+      : l)).join('\n');
+    assert.notEqual(bad, text);
+    const badly = server(defaultSettings('medium'), { 'n.kops': new TextEncoder().encode(bad) }, 0, undefined, false,
+      uOnly, '1', { matchAnchored, detailEvidence });
+    await badly.send({ type: 'load', file: { name: 'n.kops' } });
+    await badly.send({ type: 'select', mode: 'set', paths: ['a1.9/faces/face#12'] });
+    const [c2] = await badly.send({ type: 'edit', edits: [{ op: 'change',
+      text: `import a1 "u.stl" size=${u.length} sha256=${hu}` }] });
+    const a1 = outcomesOf(badly, badly.said.get(c2!.work)!).find((o) => o.operation === 'a1')!;
+    const diag = a1.diagnostics.find((d) => d.code === 'import.badAnchor');
+    assert.deepEqual(diag?.data, { operation: 'a1', part: 'a1.9', detail: 'faces/face#12', key: 'tol' });
+    assert.deepEqual(anchoredAsked[1]!.evidence, [['a1.8', ['edges/edge#3']]]);
+    // Found lost since: a save keeps its anchor as the text had it, asking no evidence of it (only of the edge the
+    // run didn't find lost).
+    evidenceAsked.length = 0;
+    const [resaved] = await badly.send({ type: 'save', request: { name: 'n', form: 'pair' } });
+    const text2 = new TextDecoder().decode(badly.blobs.kept.get((resaved!.detail as { blob: string }).blob)!.bytes);
+    assert.deepEqual(evidenceAsked, [['a1.8 edges/edge#3']]);
+    const kept = anchorsOf(parseOptree(text2).optree).filter((a) => a.at === 'faces/face#12');
+    assert.deepEqual(kept.map((a) => a.values[0]), [['tol', { kind: 'string', text: 'x' }]]);
   });

@@ -59,12 +59,12 @@ export function memoryBlobs() {
 /**
  * A session and its pipeline, as a server joins them: each command's events kept, its work run to its end; `sources`,
  * the bytes its host's `source` finds by SHA-256 (each ask kept in `asked`), where given; its pool's jobs in `jobs`;
- * `version`, the stand-in tessellator's; `more`, further pipeline options (a detail matcher, the host's settings); the
- * workers each meshing asked of the tessellation in `workerCounts`.
+ * `version`, the stand-in tessellator's; `more`, further pipeline options (the detail matchers, the evidence, the
+ * host's settings); the workers each meshing asked of the tessellation in `workerCounts`.
  */
 export function server(settings: TessellationSettings, files: Record<string, Uint8Array>, delay = 0,
   oracle?: Promise<string | undefined>, edges = false, sources?: Map<string, Uint8Array>, version = '1',
-  more: Pick<PipelineOptions, 'matchDetails' | 'hostSettings'> = {}) {
+  more: Pick<PipelineOptions, 'matchDetails' | 'hostSettings' | 'detailEvidence' | 'matchAnchored'> = {}) {
   const asked: Parameters<NonNullable<WorkHost['source']>>[0][] = [];
   const json = settings as unknown as Record<string, Json>;
   const session = new Session({ settings: json, digestEvery: 1 });

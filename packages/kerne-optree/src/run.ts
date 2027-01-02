@@ -62,6 +62,8 @@ export interface DetailReport {
   ended: boolean;
   /** Where the part's matching failed (its job's time limits, a lost worker): the error's code; every detail lost. */
   failed?: string;
+  /** Matched from anchors: the held details no anchor keeps evidence of (or whose anchor's values were bad). */
+  unanchored?: number;
 }
 
 /**
