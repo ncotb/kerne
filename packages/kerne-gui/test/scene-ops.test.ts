@@ -1,7 +1,8 @@
 // The scene tree's actions as lines: expectations written from kerne-optree's README's table of lines.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, unusedIds, type SceneOp } from '../src/scene-ops.ts';
+import { keptPlace, NO_PLACEMENT, opLine, type PlacementChoice, placementChoice, subAssemblyText, unusedIds,
+  type SceneOp } from '../src/scene-ops.ts';
 
 const line = (op: SceneOp): string => {
   const r = opLine(op);
@@ -80,4 +81,42 @@ test('ids for a text to insert, none the tree has', () => {
   assert.deepEqual(unusedIds(new Set(), 3), ['n0', 'n1', 'n2']);
   assert.deepEqual(unusedIds(new Set(['a1', 'n0', 'n2', 'n3']), 3), ['n1', 'n4', 'n5']);
   assert.deepEqual(unusedIds(new Set(['n0']), 0), []);
+});
+
+// A choice's matrix, by Rodrigues' formula (written here, not taken from the code under test), column-major.
+const matrixOf = (c: PlacementChoice): number[] => {
+  const l = Math.hypot(c.axisX, c.axisY, c.axisZ) || 1, [x, y, z] = [c.axisX / l, c.axisY / l, c.axisZ / l];
+  const a = c.angle * Math.PI / 180, k = Math.cos(a), s = Math.sin(a), v = 1 - k;
+  return [k + x * x * v, y * x * v + z * s, z * x * v - y * s, 0,
+    x * y * v - z * s, k + y * y * v, z * y * v + x * s, 0,
+    x * z * v + y * s, y * z * v - x * s, k + z * z * v, 0, c.x, c.y, c.z, 1];
+};
+const times = (a: number[], b: number[]): number[] => {
+  const out = new Array<number>(16).fill(0);
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[4 * c + r]! += a[4 * k + r]! * b[4 * c + k]!;
+  }
+  return out;
+};
+
+test('keptPlace: a node\'s place under another, its place in the world kept', () => {
+  // By hand: under a frame at (10 0 0) turned a quarter about z, a node at (10 5 0) unturned is at (5 0 0) in it,
+  // turned a quarter back.
+  const quarter = { ...NO_PLACEMENT, x: 10, angle: 90 };
+  const k = keptPlace(matrixOf(quarter), matrixOf({ ...NO_PLACEMENT, x: 10, y: 5 }));
+  assert.ok(Math.abs(k.x - 5) < 1e-9 && Math.abs(k.y) < 1e-9 && Math.abs(k.z) < 1e-9, JSON.stringify(k));
+  assert.ok(Math.abs(Math.abs(k.angle) - 90) < 1e-9 && Math.sign(k.angle) * Math.sign(k.axisZ) === -1 &&
+    Math.abs(k.axisX) < 1e-9 && Math.abs(k.axisY) < 1e-9, JSON.stringify(k));
+  // Over frames of every kind: the frame times the place kept is the node's matrix.
+  const frames: PlacementChoice[] = [NO_PLACEMENT, quarter, { x: -3, y: 7, z: 2.5, axisX: 1, axisY: 2, axisZ: -2,
+    angle: 37 }, { x: 100, y: 0, z: -40, axisX: 0, axisY: 1, axisZ: 0, angle: 180 }, { x: 0.5, y: 0.25, z: 8, axisX: -1,
+    axisY: 1, axisZ: 1, angle: -121 }];
+  for (const u of frames) {
+    for (const n of frames) {
+      const back = times(matrixOf(u), matrixOf(keptPlace(matrixOf(u), matrixOf(n)))), want = matrixOf(n);
+      for (let i = 0; i < 16; i++) {
+        assert.ok(Math.abs(back[i]! - want[i]!) < 1e-9, JSON.stringify([u, n, i, back, want]));
+      }
+    }
+  }
 });

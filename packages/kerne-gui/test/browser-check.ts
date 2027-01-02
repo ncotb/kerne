@@ -16594,6 +16594,74 @@ await check('optree definitions and scene operations', async () => {
   return undefined;
 });
 
+// Reparent Selected Here, on an assembly's row while a node of another assembly is selected: the node under it, where
+// it was in the world (both assemblies placed with a turn); the item not offered on the selected node itself, nor on
+// the assembly it is already in.
+await check('optree reparent selected here', async () => {
+  const r = (await page('?pipeline=1&check&tree=1', `(async () => { ${ALONE}
+    await cadViewer.scenes.add([await glbFile('one.glb')], { y: 30, axisX: 1, axisY: 0, axisZ: 0, angle: 90 });
+    await settled();
+    await cadViewer.scenes.add([await glbFile('two.glb')], { x: 500, z: -40, axisX: 0, axisY: 0, axisZ: 1, angle: 90 });
+    await settled();
+    const items = async (row) => {
+      const b = row.getBoundingClientRect();
+      row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 30,
+        clientY: b.top + 5 }));
+      await new Promise((res) => setTimeout(res, 200));
+      document.querySelector('.cv-menu [data-action=operations]')?.click();
+      await new Promise((res) => setTimeout(res, 200));
+      return [...document.querySelectorAll('.cv-menu [data-action]')];
+    };
+    const close = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const world = (id) => {
+      const o = viewer.nodes.nodes[id].object;
+      o.updateWorldMatrix(true, false);
+      return [...o.matrixWorld.elements];
+    };
+    const byName = (name) => viewer.nodes.nodes.findIndex((n) => (n.kind === 'part' || n.kind === 'assembly') &&
+      viewer.nodes.operationNames(n.id).placement === name);
+    const roots = cadViewer.nodes().filter((n) => !n.path.includes('/')).map((n) => n.path);
+    const child = cadViewer.nodes().find((n) => n.path.startsWith(roots[1] + '/') && n.path.split('/').length === 2);
+    const name = child.path.split('/')[1], id = byName(name);
+    // (The assembly it goes under: one inside the first root, so its place in the world isn't its own placement.)
+    const target = cadViewer.nodes().find((n) => n.path.startsWith(roots[0] + '/') && n.kind === 'assembly' &&
+      n.path.split('/').length === 2).path;
+    ui.panel().expandAll();
+    await cadViewer.idle();
+    const out = { roots: roots.length, before: world(id), parentBefore: viewer.nodes.nodes[id].parent === byName(roots[1]),
+      triangles: viewer.stats().triangles };
+    cadViewer.select([child.path]);
+    for (let t = 0; t < 100 && cadViewer.state().selected.length < 1; t++) {
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    const row = async (path) => {
+      const id = viewer.nodes.find(path);
+      ui.panel().scrollToRow(id, 0);
+      await new Promise((res) => requestAnimationFrame(() => res()));
+      return [...document.querySelectorAll('#tree .tree-row')].find((x) => +x.dataset.id === id);
+    };
+    out.onOwn = (await items(await row(roots[1]))).map((i) => i.dataset.action).includes('opReparentHere');
+    close();
+    const here = (await items(await row(target))).find((i) => i.dataset.action === 'opReparentHere');
+    out.label = here?.textContent;
+    here?.click();
+    await settled();
+    const now = byName(name);
+    out.after = world(now);
+    out.parentAfter = viewer.nodes.nodes[now].parent === viewer.nodes.find(target);
+    out.seen = seen();
+    return out;
+  })()`)).after as { roots: number; before: number[]; parentBefore: boolean; triangles: number; onOwn: boolean;
+    label?: string; after: number[]; parentAfter: boolean; seen: { triangles: number; rows: string[] } };
+  expect(r.roots === 2 && r.parentBefore && !r.onOwn, `before: ${JSON.stringify([r.roots, r.parentBefore, r.onOwn])}`);
+  expect(r.label === 'Reparent 1 Selected Here', `the item: ${r.label}`);
+  expect(r.parentAfter && JSON.stringify(r.seen.rows) === '["a1:ran","a2:ran","a3:ran","bar:ran"]' &&
+    r.seen.triangles === r.triangles, `after: ${JSON.stringify([r.parentAfter, r.seen, r.triangles])}`);
+  const off = Math.max(...r.before.map((x, i) => Math.abs(x - r.after[i]!)));
+  expect(off < 1e-4 && Math.abs(r.before[12]!) + Math.abs(r.before[14]!) > 100, `in the world: ${
+    JSON.stringify([r.before, r.after])}`);
+});
+
 // A STEP import heals as its line says: healed by default, the healed model's triangles; one more with healing off
 // beside it adds the model's as written; the saved text's second line says so (written here by hand).
 await check('optree step import heals', async () => {

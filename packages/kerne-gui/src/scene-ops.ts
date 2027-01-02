@@ -26,6 +26,22 @@ export function placementChoice(m: ArrayLike<number>): PlacementChoice {
 }
 
 /**
+ * Where a node stays as it is in the world once it is under another: its place in `under`'s frame, both given as
+ * rigid matrices to one frame (16 numbers, column-major).
+ */
+export function keptPlace(under: ArrayLike<number>, node: ArrayLike<number>): PlacementChoice {
+  // (A rigid matrix's inverse: its turn transposed, its move turned back.)
+  const u = under, out = new Float64Array(16);
+  for (let c = 0; c < 4; c++) {
+    const v = [node[4 * c]! - (c === 3 ? u[12]! : 0), node[4 * c + 1]! - (c === 3 ? u[13]! : 0),
+      node[4 * c + 2]! - (c === 3 ? u[14]! : 0)];
+    for (let r = 0; r < 3; r++) out[4 * c + r] = u[4 * r]! * v[0]! + u[4 * r + 1]! * v[1]! + u[4 * r + 2]! * v[2]!;
+  }
+  out[15] = 1;
+  return placementChoice(out);
+}
+
+/**
  * Ids for the operations of a text to insert, none of them `taken` (the tree's operations' ids): an insert numbers
  * a text's operations anew and points the text's references to them along, so a text's id that is also an
  * operation of the tree the text refers to would have that reference pointed at the new operation.

@@ -48,7 +48,8 @@ import { choiceOf, defaultImportChoice, importLine, keptChoice, ownOf, type Impo
 import { OptreePanel } from './optree-panel.ts';
 import { linesOf, type OptreeRow } from './optree-rows.ts';
 import { askPlacement, askStretch } from './scene-op-dialog.ts';
-import { NO_PLACEMENT, opLine, placementChoice, subAssemblyText, unusedIds, type SceneOp } from './scene-ops.ts';
+import { keptPlace, NO_PLACEMENT, opLine, placementChoice, subAssemblyText, unusedIds, type SceneOp }
+  from './scene-ops.ts';
 import { unplacedDefinitions } from './definitions.ts';
 import { askImport } from './import-dialog.ts';
 import { besideOf, contentUrl, fromFiles, fromUrl, handleTarget, hashOf, pickFiles, readAgain, saveFile,
@@ -2400,6 +2401,27 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
     const n = nodes.nodes[id]!, matrix = n.object!.matrix.elements;
     const make = operationMade;
     const of = names.definition;
+    // Reparent here: the selected nodes, where this one is an assembly that isn't of them nor under one: each under
+    // its component, at the place that keeps it where it is in the world, by this placement of the component. (A
+    // node under another of them goes with that one; one already here stays.)
+    const chosen = new Set(selected), here: string[] = [];
+    let inside = chosen.has(id);
+    for (let up = n.parent; nodes.nodes[up] && !inside; up = nodes.nodes[up]!.parent) inside = chosen.has(up);
+    if (n.kind === 'assembly' && of && !inside) {
+      n.object!.updateWorldMatrix(true, false);
+      const ids = freeIds(selected.length);
+      for (const t of selected) {
+        const m = nodes.nodes[t]!;
+        let below = false;
+        for (let up = m.parent; nodes.nodes[up] && !below; up = nodes.nodes[up]!.parent) below = chosen.has(up);
+        const name = below || m.parent === id || !m.object ? undefined : nodes.operationNames(t).placement;
+        if (name === undefined) continue;
+        m.object!.updateWorldMatrix(true, false);
+        const r = opLine({ type: 'reparent', node: name, under: of,
+          at: keptPlace(n.object!.matrixWorld.elements, m.object!.matrixWorld.elements) }, ids[here.length]);
+        if ('line' in r) here.push(r.line);
+      }
+    }
     return [{ key: 'operations', label: 'Operations', divider: true, items: [
       { key: 'opRename', label: 'Rename...', action: () => void askedText('opRename', 'Rename', 'Name', n.name)
         .then((name) => { if (name && name !== n.name) make({ type: 'rename', node, name }); }) },
@@ -2415,6 +2437,8 @@ export function buildUi(viewer: Viewer, status: HTMLElement, treeElement: HTMLEl
         title: `Reparent ${n.name}`, start: placementChoice(matrix), under: names.under ?? '' }).then((a) => {
         if (a) make({ type: 'reparent', node, under: a.under, at: a.at });
       }) },
+      ...(here.length ? [{ key: 'opReparentHere', label: `Reparent ${compact(here.length)} Selected Here`,
+        action: () => void editTree([{ op: 'insert', text: here.join('\n') }]) }] : []),
       { key: 'opRetarget', label: 'Retarget...', action: () => void askedText('opRetarget', `Retarget ${n.name}`,
         'Definition (as a1.3)', of ?? '').then((to) => {
         if (to && to !== of) make({ type: 'retarget', node, to });
